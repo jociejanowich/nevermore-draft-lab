@@ -199,3 +199,35 @@ export async function fetchRoster(teamId) {
   }
   return groups;
 }
+
+/** League standings: record, conference, playoff seed (1-7 = in the field if the season ended today). */
+export async function fetchStandings() {
+  const d = await getJSON('https://site.api.espn.com/apis/v2/sports/football/nfl/standings');
+  const out = {};
+  for (const conf of d.children || []) {
+    for (const e of conf.standings?.entries || []) {
+      const st = Object.fromEntries((e.stats || []).map((s) => [s.name, s.value ?? Number(s.displayValue)]));
+      out[String(e.team.id)] = {
+        id: String(e.team.id), abbr: e.team.abbreviation, conference: conf.abbreviation || conf.name,
+        wins: st.wins || 0, losses: st.losses || 0, ties: st.ties || 0,
+        winPct: Number(st.winPercent) || 0, playoffSeed: Number(st.playoffSeed) || 99,
+        clincher: (e.stats || []).find((s) => s.name === 'clincher')?.displayValue || '',
+      };
+    }
+  }
+  return out;
+}
+
+/** One team's regular-season schedule: opponent ids plus which games are still to play. */
+export async function fetchSchedule(teamId, nflSeason) {
+  const d = await getJSON(`${SITE}/teams/${teamId}/schedule?season=${nflSeason}&seasontype=2`);
+  return (d.events || []).map((ev) => {
+    const comp = ev.competitions?.[0];
+    const me = comp?.competitors?.find((c) => String(c.team?.id) === String(teamId));
+    const opp = comp?.competitors?.find((c) => String(c.team?.id) !== String(teamId));
+    return { date: ev.date, opponentId: String(opp?.team?.id || ''), opponent: opp?.team?.abbreviation || '',
+      home: me?.homeAway === 'home', completed: !!comp?.status?.type?.completed,
+      result: comp?.status?.type?.completed ? (me?.winner ? 'W' : opp?.winner ? 'L' : 'T') : null,
+      score: comp?.status?.type?.completed ? `${me?.score?.displayValue ?? ''}-${opp?.score?.displayValue ?? ''}` : '' };
+  }).filter((g) => g.opponentId);
+}

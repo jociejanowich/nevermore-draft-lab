@@ -17,8 +17,8 @@ npm start            # http://localhost:4127
 | Feed | Source | Refresh |
 |---|---|---|
 | Draft order + picks | ESPN draft feed | every 15s while the draft is live, 10 min otherwise |
-| Projected order | team records (until ESPN publishes the official order with trades) | with the draft feed |
-| Prospect big board | ESPN prospect rankings, grades, scouting reports | 6h |
+| "If the season ended today" order | ESPN standings + all 32 schedules (strength-of-schedule tiebreaks, playoff teams 19-32, tied teams rotate by round) | standings 10 min, schedules 6h |
+| Prospect big board (650+, all 7 rounds) | DraftTek consensus big board, merged with ESPN ranks, scouting reports and headshots | 6h |
 | Roster scan (all 32 teams) | ESPN rosters → depth/age/injury need scores | 12h |
 | News | Ravens team news + league-wide draft stories | 5 min |
 

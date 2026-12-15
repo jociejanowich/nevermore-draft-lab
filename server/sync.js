@@ -2,7 +2,9 @@
 // SQLite so the app starts instantly / offline), and emits events that are pushed to browsers.
 import { EventEmitter } from 'node:events';
 import { cacheGet, cacheSet } from './db.js';
-import { fetchDraft, fetchProspects, fetchNews, fetchRoster, draftYearFor, RAVENS_ID } from './espn.js';
+import { fetchDraft, fetchProspects, fetchNews, fetchRoster, fetchStandings, fetchSchedule, draftYearFor, RAVENS_ID } from './espn.js';
+import { fetchBigBoard, mergeBoards } from './bigboard.js';
+import { projectOrder } from './order.js';
 import { rosterNeeds } from './needs.js';
 
 export const bus = new EventEmitter();
@@ -14,6 +16,7 @@ const SEASON = draftYearFor();
 const MIN = 60_000;
 const INTERVAL = {
   draftLive: 15_000, draftIdle: 10 * MIN, news: 5 * MIN, prospects: 6 * 60 * MIN, rosters: 12 * 60 * MIN,
+  standings: 10 * MIN, schedules: 6 * 60 * MIN,
 };
 
 export const state = {
@@ -21,6 +24,10 @@ export const state = {
   draft: null,            // normalized ESPN draft (status, teams, picks)
   order: [],              // every pick slot (official, or projected from records)
   orderSource: 'pending', // official | projected
+  projection: {},         // teamId -> { rank, record, winPct, sos, playoff, seed, tiedWith }
+  standings: {},          // teamId -> current NFL record + playoff seed
+  schedules: {},          // teamId -> regular-season games
+  boardSource: '',        // where the prospect rankings come from
   prospects: [],
   news: [],
   rosters: {},            // teamId -> roster groups
@@ -32,7 +39,7 @@ export const state = {
 const key = (k) => `${k}:${SEASON}`;
 
 function load() {
-  for (const k of ['draft', 'prospects', 'news', 'rosters', 'sync']) {
+  for (const k of ['draft', 'prospects', 'news', 'rosters', 'sync', 'standings', 'schedules', 'boardSource']) {
     const c = cacheGet(key(k));
     if (c) state[k] = c.value;
   }
@@ -47,28 +54,21 @@ function mark(source, err) {
   cacheSet(key('sync'), state.sync);
 }
 
-const winPct = (rec) => {
-  const [w = 0, l = 0, t = 0] = String(rec || '').split('-').map(Number);
-  const g = w + l + t;
-  return g ? (w + t / 2) / g : 0.5;
-};
-
-/** Official picks when ESPN has them; otherwise project all 7 rounds from current records. */
+/**
+ * Official picks once ESPN publishes them (includes trades/comp picks). Until then: the order if the
+ * season ended today, from live standings + strength-of-schedule tiebreaks (see order.js).
+ */
 function buildOrder() {
   const d = state.draft;
-  if (d.picks.length) {
+  const hasStandings = Object.keys(state.standings).length >= 32;
+  if (hasStandings) state.projection = projectOrder(state.standings, state.schedules, d?.rounds || 7).meta;
+  if (d?.picks.length) {
     state.order = d.picks;
     state.orderSource = 'official';
-    return;
+  } else if (hasStandings) {
+    state.order = projectOrder(state.standings, state.schedules, d?.rounds || 7).order;
+    state.orderSource = 'projected';
   }
-  const teams = [...d.teams].sort((a, b) => winPct(a.record) - winPct(b.record) || Number(a.id) - Number(b.id));
-  const order = [];
-  for (let r = 1; r <= (d.rounds || 7); r++) {
-    teams.forEach((t, i) => order.push({ overall: order.length + 1, round: r, pick: i + 1, teamId: t.id,
-      status: 'PROJECTED', traded: false, tradeNote: '', athlete: null }));
-  }
-  state.order = order;
-  state.orderSource = 'projected';
 }
 
 function applyDraft(next) {
@@ -106,6 +106,38 @@ async function syncDraft() {
   setTimeout(syncDraft, live ? INTERVAL.draftLive : draftMonth ? MIN : INTERVAL.draftIdle);
 }
 
+async function syncStandings() {
+  try {
+    const next = await fetchStandings();
+    const changed = JSON.stringify(next) !== JSON.stringify(state.standings);
+    state.standings = next;
+    cacheSet(key('standings'), next);
+    if (changed) { buildOrder(); bus.emit('update', { type: 'draft' }); }
+    mark('standings');
+  } catch (e) { mark('standings', e); }
+  setTimeout(syncStandings, INTERVAL.standings);
+}
+
+/** All 32 schedules (for strength of schedule and the Ravens' remaining games). */
+async function syncSchedules() {
+  try {
+    const ids = Object.keys(state.standings).length ? Object.keys(state.standings) : (state.draft?.teams || []).map((t) => t.id);
+    let i = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (i < ids.length) {
+        const id = ids[i++];
+        try { state.schedules[id] = await fetchSchedule(id, SEASON - 1); } catch (e) { console.warn(`[sync] schedule ${id}: ${e.message}`); }
+      }
+    }));
+    cacheSet(key('schedules'), state.schedules);
+    buildOrder();
+    bus.emit('update', { type: 'draft' });
+    mark('schedules');
+  } catch (e) { mark('schedules', e); }
+  // Results change weekly; refresh more often during game windows is unnecessary since standings drive records.
+  setTimeout(syncSchedules, INTERVAL.schedules);
+}
+
 async function syncNews() {
   try {
     const news = await fetchNews();
@@ -121,10 +153,15 @@ async function syncNews() {
 
 async function syncProspects() {
   try {
-    const list = await fetchProspects(SEASON);
+    const [espn, board] = await Promise.allSettled([fetchProspects(SEASON), fetchBigBoard(SEASON)]);
+    if (espn.status === 'rejected') console.warn(`[sync] ESPN prospects: ${espn.reason?.message}`);
+    if (board.status === 'rejected') console.warn(`[sync] DraftTek big board: ${board.reason?.message}`);
+    const list = mergeBoards(espn.value || [], board.value || []);
     if (list.length) {
       state.prospects = list;
+      state.boardSource = board.value?.length ? `DraftTek ${SEASON} big board (${board.value.length}) + ESPN grades/reports` : 'ESPN';
       cacheSet(key('prospects'), list);
+      cacheSet(key('boardSource'), state.boardSource);
       bus.emit('update', { type: 'prospects' });
     }
     mark('prospects');
@@ -159,6 +196,8 @@ export async function startSync() {
   load();
   console.log(`[sync] tracking the ${SEASON} NFL draft class`);
   await syncDraft();          // rosters need team ids from the draft feed
+  await syncStandings();
+  syncSchedules();
   syncNews();
   syncProspects();
   syncRosters();

@@ -83,6 +83,8 @@ const routes = {
     season: state.season,
     draft: state.draft && { name: state.draft.name, status: state.draft.status, rounds: state.draft.rounds, teams: state.draft.teams },
     order: state.order, orderSource: state.orderSource,
+    projection: state.projection, boardSource: state.boardSource,
+    ravensSchedule: state.schedules[RAVENS_ID] || [],
     ravensId: RAVENS_ID, sync: state.sync, errors: state.errors,
     prospectCount: state.prospects.length,
   }),

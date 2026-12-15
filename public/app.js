@@ -14,7 +14,7 @@ const S = {
   fresh: new Set(),
   ui: {
     round: null, ravensOnly: false,
-    pos: 'ALL', q: '', hideGone: true, sort: 'overallRank', dir: 1,
+    pos: 'ALL', q: '', hideGone: true, sort: 'overallRank', dir: 1, limit: 150,
     newsTab: 'all', editNeeds: false, cmpQ: '',
     mock: { rounds: 1, randomness: 35, mode: 'auto', seed: null, userPicks: {}, result: null, busy: false },
   },
@@ -61,7 +61,7 @@ function group(pos) {
 }
 const needOf = (pos) => S.needs?.blended?.[group(pos)] ?? 0.3;
 const fit = (p) => {
-  const value = Math.max(0, 1 - ((p.overallRank ?? 150) - 1) / 120);
+  const value = Math.max(0, 1 - ((p.overallRank ?? 400) - 1) / 260);
   return Math.round(100 * (0.55 * value + 0.45 * needOf(p.pos)));
 };
 /** Rough probability a prospect is still on the board at a given overall pick. */
@@ -117,7 +117,7 @@ function renderChrome() {
     const headline = S.news[0];
     $('#ticker').innerHTML = `
       <span class="chip gold">${h(st.season)} NFL DRAFT</span>${statusChip}
-      ${next ? `<span class="chip">BAL NEXT · #${next.overall}</span>` : ''}
+      ${next ? `<span class="chip gold">BAL ${st.orderSource === 'projected' ? 'PROJ.' : 'NEXT'} · #${next.overall}</span>` : ''}
       ${latestPick ? `<span class="hide-sm muted">Last: <b style="color:var(--text)">#${latestPick.overall} ${h(team(latestPick.teamId).abbr)}</b> — ${h(latestPick.athlete.name)}</span>`
         : headline ? `<a class="hide-sm muted" href="${h(headline.url)}" target="_blank" rel="noopener" style="overflow:hidden;text-overflow:ellipsis">${h(headline.headline)}</a>` : ''}`;
   }
@@ -206,6 +206,8 @@ function viewBoard() {
   return `
     <div class="h-row"><h1>Live <span>Draft Board</span></h1><div class="spacer"></div>
       <span class="chip ${st.orderSource === 'official' ? 'live' : 'gold'}">${st.orderSource === 'official' ? 'OFFICIAL ORDER' : 'PROJECTED FROM STANDINGS'}</span></div>
+    ${ravensHero()}
+    ${pickCandidates()}
     <div class="status-strip">
       <div class="panel stat"><label>Draft status</label><div class="v">${h(s.state === 'in' ? 'LIVE' : s.state === 'post' ? 'COMPLETE' : 'PRE-DRAFT')}</div><div class="s">${h(s.description || '')}</div></div>
       <div class="panel stat"><label>Ravens next pick</label><div class="v gold">${next ? '#' + next.overall : '—'}</div><div class="s">${next ? `Round ${next.round}, pick ${next.pick}${away != null ? ` · ${away === 0 ? 'ON THE CLOCK' : away + ' picks away'}` : ''}` : 'No remaining picks'}</div></div>
@@ -230,7 +232,7 @@ function viewProspects() {
   const next = nextRavensPick();
   return `
     <div class="h-row"><h1>Prospect <span>Big Board</span></h1><div class="spacer"></div>
-      <span class="note">Rankings &amp; grades via ESPN · Ravens Fit blends value with team needs${next ? ` · Availability at BAL #${next.overall}` : ''}</span></div>
+      <span class="note">${S.prospects.length} prospects · ${h(S.st?.boardSource || 'ESPN')} · Ravens Fit blends value with team needs${next ? ` · Availability at BAL #${next.overall}` : ''}</span></div>
     <div class="toolbar">
       <input class="input" style="width:240px" placeholder="Search name or school…" data-in="q" value="${h(S.ui.q)}">
       <div class="seg">${['ALL', ...POSITIONS].map((p) => `<button class="${S.ui.pos === p ? 'on' : ''}" data-act="pos" data-pos="${p}">${p}</button>`).join('')}</div>
@@ -244,7 +246,7 @@ function prospectTable() {
   const wish = wishSet();
   const q = S.ui.q.trim().toLowerCase();
   const val = {
-    overallRank: (p) => p.overallRank ?? 9999, grade: (p) => -(p.grade ?? 0), fit: (p) => -fit(p),
+    overallRank: (p) => p.overallRank ?? 9999, espnRank: (p) => p.espnRank ?? 9999, fit: (p) => -fit(p),
     name: (p) => p.lastName || p.name, posRank: (p) => p.posRank ?? 999,
   };
   let rows = S.prospects.filter((p) => (S.ui.pos === 'ALL' || group(p.pos) === S.ui.pos)
@@ -253,8 +255,10 @@ function prospectTable() {
   rows = rows.sort((a, b) => (f(a) > f(b) ? 1 : f(a) < f(b) ? -1 : 0) * S.ui.dir);
   const th = (k, l, cls = '') => `<th class="sortable ${cls}" data-act="sort" data-k="${k}">${l}${S.ui.sort === k ? (S.ui.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
   if (!rows.length) return '<div class="empty"><b>No prospects match</b>Try a different filter.</div>';
+  const total = rows.length;
+  rows = rows.slice(0, S.ui.limit);
   return `<table class="tbl"><thead><tr>
-      ${th('overallRank', 'Rk', 'num')}${th('name', 'Player')}<th>Pos</th><th>Ht / Wt</th>${th('grade', 'Grade', 'num')}${th('posRank', 'Pos Rk', 'num')}
+      ${th('overallRank', 'Rk', 'num')}${th('name', 'Player')}<th>Pos</th><th>Cls</th><th>Ht / Wt</th>${th('espnRank', 'ESPN rk', 'num')}${th('posRank', 'Pos Rk', 'num')}<th>Proj. round</th>
       ${th('fit', 'Ravens fit')}<th>${next ? `Avail @ #${next.overall}` : 'Avail'}</th><th>Status</th><th></th></tr></thead><tbody>
     ${rows.map((p) => {
       const av = availability(p, next?.overall);
@@ -263,9 +267,11 @@ function prospectTable() {
         <td class="num"><b>${p.overallRank ?? '—'}</b></td>
         <td><div class="player" data-act="detail" data-id="${h(p.id)}">${hs(p)}<div><b>${h(p.name)}</b><small>${h(p.college)}</small></div></div></td>
         <td>${posTag(p.pos)}</td>
-        <td class="mono" style="white-space:nowrap">${h(p.displayHeight)} · ${p.weight ?? '—'}</td>
-        <td class="num">${p.grade ?? '—'}</td>
+        <td class="mono">${h(p.cls || '')}</td>
+        <td class="mono" style="white-space:nowrap">${h(p.displayHeight || '—')} · ${p.weight ?? '—'}</td>
+        <td class="num">${p.espnRank ?? '—'}</td>
         <td class="num">${p.posRank ? `${h(p.pos)}${p.posRank}` : '—'}</td>
+        <td class="mono">${projRound(p)}</td>
         <td><div class="fit"><div class="bar ${ft >= 70 ? 'gold' : ''}"><i style="width:${ft}%"></i></div><span class="mono">${ft}</span></div></td>
         <td>${av ? `<span class="avail ${av.cls}" title="${av.label}">${av.pct}%</span>` : '—'}</td>
         <td>${p.drafted ? `<span class="chip ${p.drafted.teamId === RAV() ? 'gold' : ''}">#${p.drafted.overall} ${h(team(p.drafted.teamId).abbr)}</span>` : '<span class="chip live">AVAILABLE</span>'}</td>
@@ -273,7 +279,70 @@ function prospectTable() {
           <button class="btn icon sm ${wish.has(p.id) ? 'on' : ''}" title="${wish.has(p.id) ? 'Remove from' : 'Add to'} my targets" data-act="toggle-wish" data-id="${h(p.id)}">${wish.has(p.id) ? '★' : '☆'}</button>
           <button class="btn icon sm ${S.compare.includes(p.id) ? 'on' : ''}" title="Compare" data-act="toggle-cmp" data-id="${h(p.id)}">⇄</button>
         </td></tr>`;
-    }).join('')}</tbody></table>`;
+    }).join('')}</tbody></table>
+    ${total > rows.length ? `<div class="toolbar" style="justify-content:center;padding:14px"><span class="note">Showing ${rows.length} of ${total}</span><button class="btn sm" data-act="more">Show 150 more</button><button class="btn sm ghost" data-act="all-rows">Show all</button></div>` : ''}`;
+}
+
+/** Round a prospect's consensus rank lands in (32 picks a round, roughly). */
+const projRound = (p) => (p.overallRank ? (p.overallRank > 7 * 32 + 20 ? 'UDFA' : `R${Math.min(7, Math.ceil(p.overallRank / 32))}`) : '—');
+
+// ------------------------------------------------------------------ Ravens pick projection
+function ravensHero() {
+  const st = S.st;
+  const picks = ravensPicks();
+  const first = picks[0];
+  const me = st.projection?.[RAV()];
+  if (!first) return '';
+  const projected = st.orderSource === 'projected';
+  const ties = (me?.tiedWith || []).map((id) => ({ id, ...(st.projection[id] || {}) })).sort((a, b) => a.rank - b.rank);
+  const tieGroup = [{ id: RAV(), ...me }, ...ties].sort((a, b) => a.rank - b.rank);
+  const sched = st.ravensSchedule || [];
+  const left = sched.filter((g) => !g.completed);
+  const done = sched.filter((g) => g.completed);
+  const r1 = (x) => (x ?? 0).toFixed(3).replace(/^0/, '');
+  return `<div class="panel pad hero" style="margin-bottom:20px">
+    <div class="hero-grid">
+      <div class="hero-pick">
+        <label>${projected ? 'If the season ended today' : st.draft.status.state === 'pre' ? 'Official draft position' : 'Ravens first pick'}</label>
+        <div class="big">#${first.overall}</div>
+        <div class="sub">Round 1 · Pick ${first.pick}${first.traded ? ' · via trade' : ''}</div>
+      </div>
+      <div>
+        ${me ? `<div class="hero-line"><b>${h(me.record)}</b> record · ${me.playoff ? `<span class="chip">AFC #${me.seed} SEED</span> playoff teams pick 19–32` : 'non-playoff team'} · SOS <b>${r1(me.sos)}</b></div>` : ''}
+        ${ties.length ? `<div class="hero-line muted">Tied at ${h(me.record)} with ${ties.map((t) => h(team(t.id).abbr)).join(', ')}. Ties break by strength of schedule — easier schedule picks first:
+          <div class="tie-row">${tieGroup.map((t) => `<span class="chip ${t.id === RAV() ? 'gold' : ''}">#${t.rank} ${h(team(t.id).abbr)} · ${r1(t.sos)}</span>`).join('')}</div>
+          Tied teams rotate order each round, so BAL's spot shifts in rounds 2–7.</div>` : ''}
+        <div class="hero-line"><label class="mini">All Ravens picks</label>
+          <div class="tie-row">${picks.map((p) => `<span class="chip ${p.round === 1 ? 'gold' : ''}">R${p.round} · #${p.overall}</span>`).join('')}</div></div>
+        ${left.length ? `<div class="hero-line"><label class="mini">Remaining games · order updates after each one</label>
+          <div class="tie-row">${left.map((g) => `<span class="chip">${g.home ? 'vs' : '@'} ${h(g.opponent)} <span class="muted">${new Date(g.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></span>`).join('')}</div></div>`
+          : done.length ? '<div class="hero-line muted">Regular season complete.</div>' : ''}
+        ${projected ? `<div class="note" style="margin-top:8px">Projection uses live NFL standings: non-playoff teams pick 1–18 by record, current playoff seeds 19–32; ties broken by strength of schedule. Compensatory picks and trades appear once the NFL publishes the official order.</div>` : ''}
+      </div>
+    </div></div>`;
+}
+
+/** For every Ravens pick, the best-fitting prospects who should realistically still be there. */
+function pickCandidates() {
+  const picks = ravensPicks().filter((p) => !p.athlete);
+  if (!picks.length || !S.prospects.length) return '';
+  const pool = S.prospects.filter((p) => !p.drafted);
+  const wish = wishSet();
+  const cols = picks.map((pk) => {
+    const lo = Math.max(1, pk.overall - Math.max(6, pk.overall * 0.12));
+    const hi = pk.overall + Math.max(14, pk.overall * 0.3);
+    const cands = pool.filter((p) => p.overallRank >= lo && p.overallRank <= hi)
+      .map((p) => ({ p, score: needOf(p.pos) * 0.45 + (1 - (p.overallRank - lo) / (hi - lo)) * 0.4 + availability(p, pk.overall).pct / 400 + (wish.has(p.id) ? 0.3 : 0) }))
+      .sort((a, b) => b.score - a.score).slice(0, 5);
+    return `<div class="cand-col"><div class="cand-head"><b>R${pk.round} · #${pk.overall}</b><span class="muted">ranks ${Math.round(lo)}–${Math.round(hi)}</span></div>
+      ${cands.map(({ p }) => { const av = availability(p, pk.overall); return `<div class="cand" data-act="detail" data-id="${h(p.id)}">
+        ${posTag(p.pos)}<div class="cand-n"><b>${wish.has(p.id) ? '<span class="gold">★</span> ' : ''}${h(p.name)}</b><small>${h(p.college)} · #${p.overallRank}</small></div>
+        <span class="avail ${av.cls}" title="Chance he's available at #${pk.overall}">${av.pct}%</span></div>`; }).join('') || '<div class="note">No ranked prospects in range.</div>'}
+    </div>`;
+  }).join('');
+  return `<div class="panel pad" style="margin-bottom:20px"><h2 class="sec">Candidates at every Ravens pick</h2>
+    <p class="note" style="margin:-6px 0 12px">Prospects ranked around each slot, weighted toward Baltimore's roster needs (★ = your targets). % = chance he's still on the board.</p>
+    <div class="cand-grid">${cols}</div></div>`;
 }
 
 // ------------------------------------------------------------------ views: targets (wishlist)
@@ -340,7 +409,7 @@ function viewCompare() {
   const metrics = [
     ['Overall rank', (p) => p.overallRank, 'low', (v) => (v ? `#${v}` : '—')],
     ['Position rank', (p) => p.posRank, 'low', (v, p) => (v ? `${p.pos}${v}` : '—')],
-    ['ESPN grade', (p) => p.grade, 'high', (v) => v ?? '—'],
+    ['ESPN rank', (p) => p.espnRank, 'low', (v) => (v ? `#${v}` : '—')],
     ['Height', (p) => p.heightIn, 'high', (v, p) => p.displayHeight || '—'],
     ['Weight', (p) => p.weight, 'high', (v) => (v ? `${v} lbs` : '—')],
     ['Ravens need @ pos', (p) => Math.round(needOf(p.pos) * 100), 'high', (v) => `${v}`],
@@ -513,7 +582,7 @@ function showDetail(id) {
     <div class="kv">
       <div><label>Overall rk</label><span>${p.overallRank ? '#' + p.overallRank : '—'}</span></div>
       <div><label>Pos rk</label><span>${p.posRank ? p.pos + p.posRank : '—'}</span></div>
-      <div><label>Grade</label><span>${p.grade ?? '—'}</span></div>
+      <div><label>ESPN rk / grade</label><span>${p.espnRank ? '#' + p.espnRank : '—'}${p.grade ? ' · ' + p.grade : ''}</span></div>
       <div><label>Ht / Wt</label><span>${h(p.displayHeight || '—')} · ${p.weight ?? '—'}</span></div>
       <div><label>Ravens fit</label><span class="gold">${fit(p)}</span></div>
       <div><label>Team need</label><span>${Math.round(needOf(p.pos) * 100)}</span></div>
@@ -584,7 +653,9 @@ const actions = {
   detail: (el) => showDetail(el.dataset.id),
   round: (el) => { S.ui.round = el.dataset.r === 'all' ? 'all' : Number(el.dataset.r); render(true); },
   'ravens-only': () => { S.ui.ravensOnly = !S.ui.ravensOnly; render(true); },
-  pos: (el) => { S.ui.pos = el.dataset.pos; render(true); },
+  pos: (el) => { S.ui.pos = el.dataset.pos; S.ui.limit = 150; render(true); },
+  more: () => { S.ui.limit += 150; $('#ptable').innerHTML = prospectTable(); },
+  'all-rows': () => { S.ui.limit = 1e4; $('#ptable').innerHTML = prospectTable(); },
   sort: (el) => { const k = el.dataset.k; S.ui.dir = S.ui.sort === k ? -S.ui.dir : 1; S.ui.sort = k; $('#ptable').innerHTML = prospectTable(); },
   'toggle-wish': async (el) => {
     if (!S.user) return showAuth('login');

@@ -46,6 +46,10 @@ export function rosterNeeds(groups) {
     const inj = Math.min(1, (g.injured || 0) / 3);
     const vets = g.count ? Math.min(1, (g.vets30 || 0) / g.count) : 0;
     const score = +(0.5 * depth + 0.3 * age + 0.05 * inj + 0.15 * vets).toFixed(3);
+    // An established starter (31 or younger, 4+ seasons) on the roster — even if currently out —
+    // means QB is not a real draft need regardless of depth/age math.
+    const franchiseQB = pos === 'QB' && (g.players || []).find((p) => p.age && p.age <= 31 && (p.exp ?? 0) >= 4);
+
     const r1 = (x) => Math.round(x * 10) / 10;
     const reasons = [];
     if (g.count < IDEAL[pos]) reasons.push(`thin depth (${r1(g.count)}/${IDEAL[pos]})`);
@@ -53,7 +57,8 @@ export function rosterNeeds(groups) {
     const injN = g.injuredTotal ?? g.injured, v30 = g.vetsTotal ?? g.vets30;
     if (injN) reasons.push(`${injN} on IR/out`);
     if (v30) reasons.push(`${v30} player${v30 > 1 ? 's' : ''} 30+`);
-    out[pos] = { score, count: g.activeTotal ?? g.count, injured: r1(g.injured || 0), avgAge: g.avgAge, vets30: r1(g.vets30 || 0),
+    if (franchiseQB) reasons.unshift(`established starter: ${franchiseQB.name}`);
+    out[pos] = { score: franchiseQB ? Math.min(score, 0.12) : score, count: g.activeTotal ?? g.count, injured: r1(g.injured || 0), avgAge: g.avgAge, vets30: r1(g.vets30 || 0),
       players: [...(g.players || [])].sort((a, b) => (b.exp ?? 0) - (a.exp ?? 0)), reason: reasons.join(', ') || 'stable',
       pooled: pos === 'EDGE' || pos === 'LB' };
   }

@@ -294,3 +294,23 @@ input[type=range] { width: 100%; accent-color: var(--violet); }
   .story { grid-template-columns: 1fr; } .story img { width: 100%; height: 140px; }
   .kv { grid-template-columns: 1fr 1fr; }
 }
+
+/* ---------- Ravens pick hero + candidates */
+.hero { border-color: rgba(201, 162, 39, .55); background: linear-gradient(120deg, rgba(109, 76, 255, .28), rgba(20, 16, 48, .9) 45%, rgba(13, 10, 28, .95)); }
+.hero-grid { display: grid; grid-template-columns: 220px 1fr; gap: 26px; align-items: center; }
+.hero-pick { text-align: center; padding-right: 20px; border-right: 1px solid var(--line2); }
+.hero-pick label, .mini { display: block; font: 600 10.5px var(--mono); letter-spacing: .2em; color: var(--muted); text-transform: uppercase; }
+.hero-pick .big { font: 800 84px/1 var(--disp); color: var(--gold2); text-shadow: 0 0 30px rgba(241, 207, 90, .45); margin: 8px 0 4px; }
+.hero-pick .sub { font: 600 13px var(--mono); color: var(--text); letter-spacing: .08em; }
+.hero-line { margin-bottom: 10px; font-size: 16px; }
+.tie-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.cand-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.cand-col { border: 1px solid var(--line); border-radius: 9px; background: rgba(10, 8, 24, .6); padding: 10px; }
+.cand-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-family: var(--mono); font-size: 12px; }
+.cand-head b { color: var(--gold2); font-size: 14px; }
+.cand { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
+.cand:hover { background: rgba(109, 76, 255, .12); }
+.cand-n { min-width: 0; }
+.cand-n b { display: block; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cand-n small { color: var(--muted); font-size: 12px; }
+@media (max-width: 900px) { .hero-grid { grid-template-columns: 1fr; } .hero-pick { border-right: 0; padding: 0; } }
