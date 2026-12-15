@@ -8,9 +8,8 @@ import { rosterNeeds } from './needs.js';
 export const bus = new EventEmitter();
 bus.setMaxListeners(0);
 
-const REPLAY_SEASON = process.env.REPLAY_SEASON ? Number(process.env.REPLAY_SEASON) : null;
-const REPLAY_INTERVAL = Number(process.env.REPLAY_INTERVAL || 8) * 1000;
-const SEASON = Number(process.env.DRAFT_SEASON) || REPLAY_SEASON || draftYearFor();
+// Always the upcoming real draft class (e.g. Dec 2026 -> 2027 draft). No replays or overrides.
+const SEASON = draftYearFor();
 
 const MIN = 60_000;
 const INTERVAL = {
@@ -19,7 +18,6 @@ const INTERVAL = {
 
 export const state = {
   season: SEASON,
-  replay: !!REPLAY_SEASON,
   draft: null,            // normalized ESPN draft (status, teams, picks)
   order: [],              // every pick slot (official, or projected from records)
   orderSource: 'pending', // official | projected
@@ -31,7 +29,7 @@ export const state = {
   errors: {},             // source -> last error message
 };
 
-const key = (k) => `${k}:${SEASON}${REPLAY_SEASON ? ':replay' : ''}`;
+const key = (k) => `${k}:${SEASON}`;
 
 function load() {
   for (const k of ['draft', 'prospects', 'news', 'rosters', 'sync']) {
@@ -86,28 +84,26 @@ function applyDraft(next) {
   if (prevMade.size || next.status.state === 'in') for (const p of newPicks) bus.emit('update', { type: 'pick', pick: p });
 }
 
-// ---------------------------------------------------------------- pollers
-let replayFull = null;
-let replayCount = 0;
+/**
+ * Guard against anything that isn't the real, in-progress (or finished) draft for this class:
+ * before ESPN marks the draft live, no slot may carry a selection.
+ */
+function sanitizeDraft(d) {
+  if (Number(d.season) !== SEASON) throw new Error(`ESPN returned the ${d.season} draft, expected ${SEASON}`);
+  if (d.status.state === 'in' || d.status.state === 'post') return d;
+  return { ...d, picks: d.picks.map((p) => ({ ...p, athlete: null, status: 'PENDING' })) };
+}
 
+// ---------------------------------------------------------------- pollers
 async function syncDraft() {
   try {
-    if (REPLAY_SEASON) {
-      replayFull ??= await fetchDraft(REPLAY_SEASON);
-      const picks = replayFull.picks.map((p, i) => i < replayCount ? p
-        : { ...p, athlete: null, status: i === replayCount ? 'ON_THE_CLOCK' : 'PENDING' });
-      const done = replayCount >= picks.length;
-      const round = picks[Math.min(replayCount, picks.length - 1)]?.round || 1;
-      applyDraft({ ...replayFull, picks, status: { state: done ? 'post' : 'in', name: done ? 'COMPLETED' : 'IN_PROGRESS',
-        description: done ? 'Completed (replay)' : `Round ${round} in progress (replay)`, round } });
-    } else {
-      applyDraft(await fetchDraft(SEASON));
-    }
+    applyDraft(sanitizeDraft(await fetchDraft(SEASON)));
     mark('draft');
   } catch (e) { mark('draft', e); }
   const live = state.draft?.status?.state === 'in';
-  setTimeout(syncDraft, REPLAY_SEASON ? REPLAY_INTERVAL : live ? INTERVAL.draftLive : INTERVAL.draftIdle);
-  if (REPLAY_SEASON) replayCount++;
+  // Poll every 15s on draft days; every minute in draft month so the start is caught quickly.
+  const draftMonth = new Date().getFullYear() === SEASON && [3, 4].includes(new Date().getMonth());
+  setTimeout(syncDraft, live ? INTERVAL.draftLive : draftMonth ? MIN : INTERVAL.draftIdle);
 }
 
 async function syncNews() {
@@ -161,7 +157,7 @@ async function syncRosters() {
 
 export async function startSync() {
   load();
-  console.log(`[sync] season ${SEASON}${REPLAY_SEASON ? ` (REPLAY every ${REPLAY_INTERVAL / 1000}s)` : ''}`);
+  console.log(`[sync] tracking the ${SEASON} NFL draft class`);
   await syncDraft();          // rosters need team ids from the draft feed
   syncNews();
   syncProspects();
@@ -171,6 +167,8 @@ export async function startSync() {
 /** Map of prospect id -> pick that selected them. */
 export function draftedMap() {
   const m = {};
+  const s = state.draft?.status?.state;
+  if (s !== 'in' && s !== 'post') return m; // nobody is drafted until the real draft starts
   for (const p of state.order) if (p.athlete) m[p.athlete.id] = { overall: p.overall, round: p.round, pick: p.pick, teamId: p.teamId };
   return m;
 }

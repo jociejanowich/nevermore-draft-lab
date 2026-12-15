@@ -6,13 +6,14 @@ const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)
 const POSITIONS = ['QB', 'RB', 'WR', 'TE', 'OT', 'IOL', 'EDGE', 'DT', 'LB', 'CB', 'S'];
 const TIERS = ['Must Have', 'Target', 'Value', 'Sleeper'];
 
+localStorage.removeItem('nv-last-mock');
+
 const S = {
   user: null, st: null, prospects: [], pmap: new Map(), news: [], needs: null, wishlist: [], mocks: [],
   compare: store.get('nv-compare', []),
-  lastMock: store.get('nv-last-mock', null),
   fresh: new Set(),
   ui: {
-    round: null, ravensOnly: false, overlay: true,
+    round: null, ravensOnly: false,
     pos: 'ALL', q: '', hideGone: true, sort: 'overallRank', dir: 1,
     newsTab: 'all', editNeeds: false, cmpQ: '',
     mock: { rounds: 1, randomness: 35, mode: 'auto', seed: null, userPicks: {}, result: null, busy: false },
@@ -115,7 +116,7 @@ function renderChrome() {
     const latestPick = [...st.order].reverse().find((p) => p.athlete);
     const headline = S.news[0];
     $('#ticker').innerHTML = `
-      <span class="chip gold">${h(st.season)} NFL DRAFT${st.replay ? ' · REPLAY' : ''}</span>${statusChip}
+      <span class="chip gold">${h(st.season)} NFL DRAFT</span>${statusChip}
       ${next ? `<span class="chip">BAL NEXT · #${next.overall}</span>` : ''}
       ${latestPick ? `<span class="hide-sm muted">Last: <b style="color:var(--text)">#${latestPick.overall} ${h(team(latestPick.teamId).abbr)}</b> — ${h(latestPick.athlete.name)}</span>`
         : headline ? `<a class="hide-sm muted" href="${h(headline.url)}" target="_blank" rel="noopener" style="overflow:hidden;text-overflow:ellipsis">${h(headline.headline)}</a>` : ''}`;
@@ -149,7 +150,6 @@ function viewBoard() {
   const otc = onClock();
   const next = nextRavensPick();
   const wish = wishSet();
-  const mockMap = S.ui.overlay && S.lastMock ? Object.fromEntries(S.lastMock.picks.map((p) => [p.overall, p.prospect])) : {};
   let picks = st.order.filter((p) => round === 'all' || p.round === round);
   if (S.ui.ravensOnly) picks = picks.filter((p) => p.teamId === RAV());
   const made = st.order.filter((p) => p.athlete);
@@ -160,7 +160,6 @@ function viewBoard() {
     const t = team(p.teamId);
     const rav = p.teamId === RAV();
     const isOtc = otc && otc.overall === p.overall;
-    const mock = !p.athlete && mockMap[p.overall];
     const a = p.athlete;
     const flagged = a && wish.has(a.id);
     return `<div class="pick ${a ? 'made' : ''} ${rav ? 'rav' : ''} ${isOtc ? 'otc' : ''} ${S.fresh.has(p.overall) ? 'fresh' : ''}" ${a ? `data-act="detail" data-id="${h(a.id)}" style="cursor:pointer"` : ''}>
@@ -170,7 +169,6 @@ function viewBoard() {
         <div class="t">${h(t.abbr)}<small>${h(t.record || '')}</small>${p.traded ? ' <span class="chip" style="padding:0 5px;font-size:10px" title="' + h(p.tradeNote) + '">TRADE</span>' : ''}</div>
         ${a ? `<div class="p">${h(a.name)}</div><div class="c">${h(a.pos)} · ${h(a.college)}</div>`
           : isOtc ? '<div class="otc-tag">◉ ON THE CLOCK</div>'
-          : mock ? `<div class="p mock" title="From your last mock">${h(mock.name)}</div><div class="c">mock · ${h(mock.pos)}</div>`
           : `<div class="c">${p.status === 'PROJECTED' ? 'Projected slot' : 'Awaiting pick'}</div>`}
       </div>
       <div class="flag">${flagged ? '★' : a ? posTag(a.pos) : ''}</div>
@@ -219,7 +217,6 @@ function viewBoard() {
         <div class="toolbar">
           <div class="seg">${roundBtns}<button class="${round === 'all' ? 'on' : ''}" data-act="round" data-r="all">ALL</button></div>
           <button class="btn sm ${S.ui.ravensOnly ? 'on' : ''}" data-act="ravens-only">Ravens picks only</button>
-          ${S.lastMock ? `<button class="btn sm ${S.ui.overlay ? 'on' : ''}" data-act="overlay">Overlay last mock</button>` : ''}
         </div>
         <div class="board">${picks.map(card).join('') || '<div class="empty">No picks to show.</div>'}</div>
       </div>
@@ -388,8 +385,8 @@ function viewIntel() {
   const needsPanel = S.ui.editNeeds ? `
     <form id="needs-form">${nd.curated.slice().sort((a, b) => POSITIONS.indexOf(a.pos) - POSITIONS.indexOf(b.pos)).map((c) => `
       <div class="need-edit">${posTag(c.pos)}
-        <select class="input" name="p-${c.pos}">${[5, 4, 3, 2, 1].map((v) => `<option value="${v}" ${v === c.priority ? 'selected' : ''}>${v} ${['', 'Luxury', 'Depth', 'Moderate', 'High', 'Critical'][v]}</option>`).join('')}</select>
-        <input class="input" name="n-${c.pos}" value="${h(c.note)}" maxlength="400"></div>`).join('')}
+        <select class="input" name="p-${c.pos}">${[0, 5, 4, 3, 2, 1].map((v) => `<option value="${v}" ${v === c.priority ? 'selected' : ''}>${v ? `${v} ${['', 'Luxury', 'Depth', 'Moderate', 'High', 'Critical'][v]}` : 'Auto (roster data)'}</option>`).join('')}</select>
+        <input class="input" name="n-${c.pos}" value="${h(c.note)}" maxlength="400" placeholder="Optional note"></div>`).join('')}
       <div style="display:flex;gap:10px;margin-top:12px"><button class="btn primary" data-act="save-needs">Save needs board</button><button class="btn ghost" type="button" data-act="edit-needs">Cancel</button></div>
     </form>`
     : ranked.map((r) => {
@@ -397,8 +394,9 @@ function viewIntel() {
       const best = S.prospects.filter((p) => !p.drafted && group(p.pos) === r.pos).slice(0, 3);
       return `<div class="need">${posTag(r.pos)}
         <div><div class="bar ${pct >= 65 ? 'gold' : ''}" style="height:8px"><i style="width:${pct}%"></i></div>
-          <div class="meta">${r.cur ? h(r.cur.note) : ''}</div>
-          <div class="meta mono" style="font-size:11.5px">ROSTER SCAN: ${h(r.ros?.reason || '—')}${r.ros?.count != null ? ` · ${r.ros.count} active` : ''}</div>
+          ${r.cur?.priority ? `<div class="meta"><span class="chip gold" style="padding:0 6px;font-size:10px">ADMIN PRIORITY ${r.cur.priority}/5</span> ${h(r.cur.note)}</div>` : ''}
+          <div class="meta mono" style="font-size:11.5px">ROSTER: ${h(r.ros?.reason || '—')}${r.ros?.count != null ? ` · ${r.ros.count} active${r.ros.pooled ? ' (EDGE/LB pooled)' : ''}` : ''}</div>
+          ${r.ros?.players?.length ? `<div class="meta">${r.ros.players.filter((x) => !x.injured).slice(0, 6).map((x) => `${h(x.name)} <span class="mono">${x.age ?? ''}</span>`).join(' · ')}${r.ros.players.some((x) => x.injured) ? ` · <span style="color:var(--bad)">IR/out: ${r.ros.players.filter((x) => x.injured).map((x) => h(x.name)).join(', ')}</span>` : ''}</div>` : ''}
           ${best.length && pct >= 45 ? `<div class="meta">Top available: ${best.map((p) => `<a data-act="detail" data-id="${h(p.id)}" style="cursor:pointer">${h(p.name)}</a> <span class="mono">(#${p.overallRank ?? '—'})</span>`).join(', ')}</div>` : ''}
         </div>
         <div class="score ${pct >= 65 ? 'gold' : ''}">${pct}</div></div>`;
@@ -409,7 +407,7 @@ function viewIntel() {
   return head + `<div class="grid-half">
     <div class="panel pad">
       <h2 class="sec">Positional needs</h2>
-      <div class="toolbar"><span class="note">Need score = 65% front-office priority + 35% live roster scan (depth, age, injuries). Rosters re-sync every 12h.</span>
+      <div class="toolbar"><span class="note">Scored from the live Ravens roster on ESPN: depth vs. a 53-man target, age, IR/out, and 30+ veterans. Re-syncs every 12h.${nd.curated.some((c) => c.priority > 0) ? ' Positions with an admin priority blend it in at 65%.' : ''}</span>
         ${S.user?.isAdmin && !S.ui.editNeeds ? '<button class="btn sm" data-act="edit-needs">Edit priorities</button>' : ''}</div>
       ${needsPanel}
       ${nd.curated.some((c) => c.updatedBy) ? `<p class="note">Last edited by ${h(nd.curated.filter((c) => c.updatedBy).sort((a, b) => (b.updatedAt > a.updatedAt ? 1 : -1))[0].updatedBy)}</p>` : ''}
@@ -468,7 +466,6 @@ function viewMock() {
           <small>#${p.overall} · R${p.round}</small><b>${h(p.prospect.name)}</b>${posTag(p.prospect.pos)} <span class="muted">${h(p.prospect.college)}</span></div>`).join('')}</div>
           <div class="toolbar" style="margin:14px 0 0">
             ${S.user ? `<input class="input" id="mock-name" placeholder="Name this mock…" style="width:240px" value="${h(m.name || '')}"><button class="btn gold" data-act="mock-save">Save mock</button>` : '<span class="note"><a data-act="auth" style="cursor:pointer">Sign in</a> to save mocks.</span>'}
-            <a class="btn ghost" href="#/board">View on board</a>
           </div></div></div></div>`;
     }
     const byRound = {};
@@ -576,7 +573,6 @@ async function runMock(keepSeed = false) {
   m.busy = true; render(true);
   try {
     m.result = await api('/api/mock/run', { method: 'POST', body: { rounds: m.rounds, randomness: m.randomness / 100, ravensMode: m.mode, seed: m.seed, userPicks: m.userPicks } });
-    if (!m.result.paused) { S.lastMock = m.result; store.set('nv-last-mock', { picks: m.result.picks }); }
   } catch (e) { toast('MOCK FAILED', h(e.message)); }
   m.busy = false; render(true);
 }
@@ -588,7 +584,6 @@ const actions = {
   detail: (el) => showDetail(el.dataset.id),
   round: (el) => { S.ui.round = el.dataset.r === 'all' ? 'all' : Number(el.dataset.r); render(true); },
   'ravens-only': () => { S.ui.ravensOnly = !S.ui.ravensOnly; render(true); },
-  overlay: () => { S.ui.overlay = !S.ui.overlay; render(true); },
   pos: (el) => { S.ui.pos = el.dataset.pos; render(true); },
   sort: (el) => { const k = el.dataset.k; S.ui.dir = S.ui.sort === k ? -S.ui.dir : 1; S.ui.sort = k; $('#ptable').innerHTML = prospectTable(); },
   'toggle-wish': async (el) => {
@@ -644,7 +639,6 @@ const actions = {
     if (!x) return;
     S.ui.mock.result = { paused: false, picks: x.data.picks, grade: x.data.grade };
     S.ui.mock.name = x.name;
-    S.lastMock = { picks: x.data.picks }; store.set('nv-last-mock', S.lastMock);
     render(true); window.scrollTo(0, 0);
   },
   'mock-del': async (el) => { await api(`/api/mocks/${el.dataset.id}`, { method: 'DELETE' }); await load.mocks(); render(true); },

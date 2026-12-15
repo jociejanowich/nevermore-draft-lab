@@ -4,9 +4,10 @@
   "description": "Baltimore Ravens draft command center: live board, prospect targets, comparisons, needs, news and mock drafts.",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
-    "start": "node --disable-warning=ExperimentalWarning server/index.js",
-    "replay": "PORT=${PORT:-4128} REPLAY_SEASON=2026 REPLAY_INTERVAL=6 DB_PATH=data/replay.db node --disable-warning=ExperimentalWarning server/index.js"
+    "start": "node --disable-warning=ExperimentalWarning server/index.js"
   }
 }

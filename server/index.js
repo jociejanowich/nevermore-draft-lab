@@ -14,9 +14,11 @@ const PORT = Number(process.env.PORT || 4127);
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const SESSION_DAYS = 30;
 
-// Seed the curated Ravens needs once.
-if (!db.prepare('SELECT COUNT(*) AS n FROM needs').get().n) {
-  const ins = db.prepare('INSERT INTO needs (pos, priority, note) VALUES (?, ?, ?)');
+// One row per position. Clear any never-edited estimates from older versions so needs are
+// driven by real roster data until an admin sets a priority.
+db.prepare('UPDATE needs SET priority = 0, note = \'\' WHERE updated_by IS NULL').run();
+{
+  const ins = db.prepare('INSERT OR IGNORE INTO needs (pos, priority, note) VALUES (?, ?, ?)');
   for (const n of DEFAULT_RAVENS_NEEDS) ins.run(n.pos, n.priority, n.note);
 }
 
@@ -78,7 +80,7 @@ function wishlistFor(userId) {
 // ----------------------------------------------------------------- routes
 const routes = {
   'GET /api/state': () => ({
-    season: state.season, replay: state.replay,
+    season: state.season,
     draft: state.draft && { name: state.draft.name, status: state.draft.status, rounds: state.draft.rounds, teams: state.draft.teams },
     order: state.order, orderSource: state.orderSource,
     ravensId: RAVENS_ID, sync: state.sync, errors: state.errors,
@@ -106,7 +108,7 @@ const routes = {
     const upd = db.prepare(`UPDATE needs SET priority = ?, note = ?, updated_by = ?, updated_at = datetime('now') WHERE pos = ?`);
     for (const n of body.needs || []) {
       if (!POSITIONS.includes(n.pos)) continue;
-      upd.run(Math.max(1, Math.min(5, Math.round(Number(n.priority) || 1))), String(n.note || '').slice(0, 400), u.username, n.pos);
+      upd.run(Math.max(0, Math.min(5, Math.round(Number(n.priority) || 0))), String(n.note || '').slice(0, 400), u.username, n.pos);
     }
     bus.emit('update', { type: 'needs' });
     return { ok: true, curated: curatedNeeds() };

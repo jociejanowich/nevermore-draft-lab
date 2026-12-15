@@ -12,13 +12,6 @@ Requires Node 22.13+ (uses the built-in `node:sqlite`; no `npm install` needed).
 npm start            # http://localhost:4127
 ```
 
-**Watch the live board in action** by replaying the completed 2026 draft (one pick every 6s,
-separate throwaway database):
-
-```bash
-npm run replay       # http://localhost:4128
-```
-
 ## What updates automatically
 
 | Feed | Source | Refresh |
@@ -41,8 +34,8 @@ news alerts); the board re-renders without a refresh.
 
 ## Config (env vars)
 
-`PORT` · `DB_PATH` (default `data/nevermore.db`) · `DRAFT_SEASON` (force a draft year) ·
-`REPLAY_SEASON` / `REPLAY_INTERVAL` (replay a finished draft).
+`PORT` · `DB_PATH` (default `data/nevermore.db`). The draft class is always the upcoming
+real one (picked from today's date); no player shows as drafted until ESPN marks the draft live.
 
 ## Layout
 
