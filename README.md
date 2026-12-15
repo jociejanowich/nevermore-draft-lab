@@ -4,6 +4,9 @@ A Baltimore Ravens draft command center: live draft board, personal target lists
 comparisons, team needs, a draft news wire, and a mock draft generator. Multi-user, with
 data that updates automatically from ESPN's public NFL feeds.
 
+**Live site: https://nevermore-draft-lab.onrender.com** (works in any browser on phone, tablet
+or computer; tap **Sign in / Join** to make a free account).
+
 ## Run it
 
 Requires Node 22.13+. Run `npm install` once.
@@ -27,15 +30,50 @@ Analysts who don't publish open data (Mel Kiper, PFF, The Athletic…) can be ad
 their list into **My Rankings → Import a list**. Every account can build its own boards
 (e.g. "My Top 50"), and choosing one re-ranks the Big Board, pick candidates and mock drafts.
 
+## How data is retrieved and stored
+
+```
+ ESPN · DraftTek · CBS · Ourlads           (public websites/feeds)
+            │  server fetches on a timer
+            ▼
+   Nevermore server (Render) ──► feed cache (throwaway, refills itself)
+            │        ▲
+            │        └──── accounts · targets · rankings · mocks · needs ──► Turso database
+            ▼  pushes "something changed" instantly
+   every open browser (phones, laptops)
+```
+
+- **Retrieval:** browsers never talk to ESPN or the ranking sites. The server fetches
+  everything on its own schedule (table below), checks what changed, and pushes an update to
+  every open page over Server-Sent Events, so screens refresh without anyone tapping reload.
+- **Feed data** (picks, standings, rankings, rosters, news) is kept in a throwaway cache file on
+  the server. It can be rebuilt any time from the sources, so losing it is harmless.
+- **User data** (accounts, hashed passwords, sign-in sessions, targets, custom rankings, saved
+  mocks, needs priorities) is stored in **Turso**, a hosted SQLite database, so it survives
+  restarts, sleeps and redeploys. Passwords are never stored in readable form (scrypt hashes).
+- **On the free plan** the server sleeps after ~15 minutes with no visitors. While asleep it
+  fetches nothing. The first visit wakes it (up to ~60 s); it then refetches everything within
+  about a minute, so what you see is always current once it's awake.
+
 ## What updates automatically
 
-| Feed | Source | Refresh |
+| Feed | Source | Refresh (while the server is awake) |
 |---|---|---|
-| Draft order + picks | ESPN draft feed | every 15s while the draft is live, 10 min otherwise |
-| "If the season ended today" order | ESPN standings + all 32 schedules (strength-of-schedule tiebreaks, playoff teams 19-32, tied teams rotate by round) | standings 10 min, schedules 6h |
-| Prospect big board (650+, all 7 rounds) | DraftTek consensus big board, merged with ESPN ranks, scouting reports and headshots | 6h |
-| Roster scan (all 32 teams) | ESPN rosters → depth/age/injury need scores | 12h |
+| Draft order + picks | ESPN draft feed | every 15 s while the draft is live · every 1 min in April/May of draft year · every 10 min otherwise |
+| "If the season ended today" order | ESPN standings + all 32 schedules (strength-of-schedule tiebreaks, playoff teams 19-32, tied teams rotate by round) | standings 10 min, schedules 6 h |
+| Prospect rankings (680, all 7 rounds) | DraftTek, CBS Sports, ESPN, Ourlads, merged by name | 6 h |
+| Roster scan (all 32 teams) | ESPN rosters → depth/age/injury need scores | 12 h |
 | News | Ravens team news + league-wide draft stories | 5 min |
+
+### Through the season
+
+| When | What happens |
+|---|---|
+| **Regular season (now → early Jan)** | After every game the standings change, so the Ravens' projected pick (the big gold number), all 7 of their picks and the candidate lists move on their own. Rankings sources update weekly-ish; the app picks that up within 6 h. |
+| **Playoffs (Jan → Feb)** | Playoff teams drop to picks 19-32 as they're eliminated. Non-playoff order (1-18) is final once the regular season ends. |
+| **Offseason (Feb → Apr)** | Once ESPN publishes the official order, the app switches from the projection to it automatically. Free agency and trades show up in the roster scan, so team needs shift. Big boards keep updating through the combine and pro days. |
+| **Draft week (late Apr)** | Draft feed checks every minute; when ESPN marks the draft live it switches to every 15 s. Each pick appears on everyone's board within seconds, drafted players drop out of targets, candidates and mocks, and a pick alert pops up. Before that moment nobody is ever shown as drafted. |
+| **After the draft** | From May 1 the app tracks the next year's class. The class is chosen from the date when the server starts, which on the free plan happens every time it wakes up (or on any redeploy). |
 
 The server pushes changes to every open browser over Server-Sent Events (pick alerts,
 news alerts); the board re-renders without a refresh.
@@ -55,8 +93,8 @@ servers erase their disk every time they sleep, so user data can't live there).
 1. Sign up at [render.com](https://render.com) with your GitHub account (free plan).
 2. **New → Blueprint**, pick the `nevermore-draft-lab` repo. Render reads `render.yaml`.
 3. When asked, paste `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, then **Apply**.
-4. After the first deploy (a few minutes) you get a link like
-   `https://nevermore-draft-lab.onrender.com`. **Open it and create your account first**; the
+4. After the first deploy (a few minutes) you get a link (this project's is
+   https://nevermore-draft-lab.onrender.com). **Open it and create your account first**; the
    first account is the admin.
 5. Text that link to family. It works in any browser on any phone, tablet or computer.
 
@@ -69,7 +107,7 @@ Running locally without Turso still works: data goes to `data/nevermore.db`.
 ## Users
 
 - Accounts are username + password (scrypt-hashed), with a 30-day session cookie.
-- Each user has their own **targets list** (order, tier, notes) and **saved mocks**.
+- Each user has their own **targets list** (order, tier, notes), **custom rankings** and **saved mocks**.
 - The **first account created is the admin** and can edit the Ravens needs priorities,
   which everyone sees.
 
@@ -84,9 +122,12 @@ real one (picked from today's date); no player shows as drafted until ESPN marks
 server/index.js   HTTP server, auth, REST API, SSE
 server/sync.js    ESPN polling scheduler + change detection
 server/espn.js    ESPN feed clients / normalizers
+server/order.js   "If the season ended today" draft order + tiebreaks
+server/bigboard.js, server/sources.js   DraftTek / CBS / Ourlads rankings + merge
+server/db.js      Turso (user data) + local feed cache
 server/needs.js   Ravens needs model (curated priorities + roster scan)
 server/mock.js    Deterministic mock draft engine
 public/           SPA (vanilla JS), styles, logo
 ```
 
-Unofficial fan project; not affiliated with the Baltimore Ravens or the NFL. Data © ESPN.
+Unofficial fan project; not affiliated with the Baltimore Ravens or the NFL. Data © ESPN, DraftTek, CBS Sports and Ourlads.
