@@ -314,3 +314,32 @@ input[type=range] { width: 100%; accent-color: var(--violet); }
 .cand-n b { display: block; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cand-n small { color: var(--muted); font-size: 12px; }
 @media (max-width: 900px) { .hero-grid { grid-template-columns: 1fr; } .hero-pick { border-right: 0; padding: 0; } }
+
+/* ---------- rankings */
+.rankbox { display: flex; align-items: center; }
+.src-pick { padding: 5px 8px; font-size: 13.5px; max-width: 230px; }
+.rchips { display: flex; flex-wrap: wrap; gap: 4px; }
+.rchip { font: 600 10.5px/18px var(--mono); padding: 0 6px; border-radius: 4px; background: rgba(109, 76, 255, .12); border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
+.src-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.src-card { display: flex; flex-direction: column; gap: 3px; padding: 12px; border-radius: 9px; border: 1px solid var(--line); background: rgba(10, 8, 24, .6); color: var(--text); }
+.src-card span { font-size: 13px; color: var(--muted); }
+.src-card.on { border-color: var(--gold); box-shadow: 0 0 0 1px rgba(201, 162, 39, .35); }
+.rank-layout { display: grid; grid-template-columns: 280px 1fr; gap: 18px; align-items: start; }
+.trow.brow { grid-template-columns: 34px 28px minmax(200px, 1fr) minmax(120px, auto) auto; }
+.mini { font: 600 10.5px var(--mono); letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }
+@media (max-width: 900px) { .rank-layout { grid-template-columns: 1fr; } }
+
+.welcome ol { margin: 0 0 14px; padding-left: 22px; font-size: 17px; line-height: 1.6; }
+@media (max-width: 760px) {
+  body { font-size: 17px; }
+  .nav nav { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
+  .nav nav a { flex: 0 0 auto; min-width: 70px; text-align: center; }
+  .topbar { flex-wrap: wrap; gap: 8px; padding: 8px 10px; }
+  .ticker { order: 3; width: 100%; flex-basis: 100%; }
+  .live .lbl, .rankbox .mini { display: none; }
+  .src-pick { max-width: 160px; }
+  .hero-pick .big { font-size: 68px; }
+  .status-strip { grid-template-columns: 1fr 1fr; }
+  .h-row h1 { font-size: 18px; }
+  .btn.icon.sm { min-width: 36px; min-height: 32px; }
+}

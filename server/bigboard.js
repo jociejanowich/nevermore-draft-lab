@@ -56,7 +56,7 @@ export async function fetchBigBoard(season) {
 
 /** Merge ESPN prospects into the DraftTek ranking; returns one list sorted by overall rank. */
 export function mergeBoards(espn, board) {
-  if (!board.length) return espn;
+  if (!board.length) return espn.map((e) => ({ ...e, baseRank: e.overallRank, ranks: { espn: e.overallRank } }));
   const byName = new Map(espn.map((p) => [normName(p.name), p]));
   const used = new Set();
   const out = board.map((b) => {
@@ -81,11 +81,12 @@ export function mergeBoards(espn, board) {
       analysis: e?.analysis || '',
       link: e?.link || '',
       sources: e ? ['DraftTek', 'ESPN'] : ['DraftTek'],
+      ranks: { drafttek: b.rank, ...(e?.overallRank ? { espn: e.overallRank } : {}) },
     };
   });
   // ESPN-ranked players DraftTek doesn't list go after the ranked board, in ESPN order.
-  for (const e of espn) if (!used.has(e.id)) out.push({ ...e, espnRank: e.overallRank, overallRank: null, sources: ['ESPN'] });
-  out.forEach((p, i) => { p.overallRank ??= i + 1; });
+  for (const e of espn) if (!used.has(e.id)) out.push({ ...e, espnRank: e.overallRank, overallRank: null, sources: ['ESPN'], ranks: { espn: e.overallRank } });
+  out.forEach((p, i) => { p.overallRank ??= i + 1; p.baseRank = p.overallRank; });
   // Position rank within the merged board.
   const seen = {};
   for (const p of out.sort((a, b) => a.overallRank - b.overallRank)) p.posRank = (seen[p.pos] = (seen[p.pos] || 0) + 1);

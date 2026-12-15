@@ -9,6 +9,7 @@ import { state, bus, startSync, draftedMap } from './sync.js';
 import { RAVENS_ID } from './espn.js';
 import { DEFAULT_RAVENS_NEEDS, POSITIONS, blendNeeds, rosterNeeds } from './needs.js';
 import { runMock } from './mock.js';
+import { rerank } from './sources.js';
 
 const PORT = Number(process.env.PORT || 4127);
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -58,10 +59,24 @@ function requireUser(req) {
   return u;
 }
 
-function startSession(res, userId) {
+// Behind a hosting provider's HTTPS proxy, mark cookies Secure.
+const isHttps = (req) => req.headers['x-forwarded-proto'] === 'https' || process.env.COOKIE_SECURE === '1';
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+
+// Simple brute-force guard for sign-in/sign-up: 10 tries per IP per 15 minutes.
+const attempts = new Map();
+function rateLimit(req) {
+  const ip = clientIp(req); const now = Date.now();
+  const a = (attempts.get(ip) || []).filter((t) => now - t < 15 * 60_000);
+  if (a.length >= 10) throw new HttpError(429, 'Too many attempts — wait a few minutes and try again');
+  a.push(now); attempts.set(ip, a);
+}
+setInterval(() => { const now = Date.now(); for (const [ip, a] of attempts) if (!a.some((t) => now - t < 15 * 60_000)) attempts.delete(ip); }, 60_000).unref();
+
+function startSession(req, userId) {
   const token = randomBytes(32).toString('hex');
   db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)').run(token, userId, Date.now() + SESSION_DAYS * 864e5);
-  return `nv_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`;
+  return `nv_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${isHttps(req) ? '; Secure' : ''}`;
 }
 
 const curatedNeeds = () => db.prepare('SELECT pos, priority, note, updated_by AS updatedBy, updated_at AS updatedAt FROM needs ORDER BY priority DESC, pos').all();
@@ -83,7 +98,7 @@ const routes = {
     season: state.season,
     draft: state.draft && { name: state.draft.name, status: state.draft.status, rounds: state.draft.rounds, teams: state.draft.teams },
     order: state.order, orderSource: state.orderSource,
-    projection: state.projection, boardSource: state.boardSource,
+    projection: state.projection, boardSource: state.boardSource, rankSources: state.rankSources,
     ravensSchedule: state.schedules[RAVENS_ID] || [],
     ravensId: RAVENS_ID, sync: state.sync, errors: state.errors,
     prospectCount: state.prospects.length,
@@ -120,6 +135,7 @@ const routes = {
   'GET /api/auth/me': (req) => ({ user: currentUser(req) }),
 
   'POST /api/auth/register': async (req, res) => {
+    rateLimit(req);
     const { username, password } = await readBody(req);
     if (!/^[a-zA-Z0-9_]{3,24}$/.test(username || '')) throw new HttpError(400, 'Username: 3-24 letters, numbers or _');
     if (String(password || '').length < 8) throw new HttpError(400, 'Password must be at least 8 characters');
@@ -127,16 +143,17 @@ const routes = {
     const isFirst = !db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
     const { salt, hash } = hashPassword(password);
     const { lastInsertRowid } = db.prepare('INSERT INTO users (username, pass_hash, salt, is_admin) VALUES (?, ?, ?, ?)').run(username, hash, salt, isFirst ? 1 : 0);
-    res.setHeader('set-cookie', startSession(res, Number(lastInsertRowid)));
+    res.setHeader('set-cookie', startSession(req, Number(lastInsertRowid)));
     return { user: { id: Number(lastInsertRowid), username, isAdmin: isFirst } };
   },
 
   'POST /api/auth/login': async (req, res) => {
+    rateLimit(req);
     const { username, password } = await readBody(req);
     const row = db.prepare('SELECT * FROM users WHERE username = ?').get(String(username || ''));
     const ok = row && timingSafeEqual(Buffer.from(hashPassword(String(password || ''), row.salt).hash, 'hex'), Buffer.from(row.pass_hash, 'hex'));
     if (!ok) throw new HttpError(401, 'Wrong username or password');
-    res.setHeader('set-cookie', startSession(res, row.id));
+    res.setHeader('set-cookie', startSession(req, row.id));
     return { user: { id: row.id, username: row.username, isAdmin: !!row.is_admin } };
   },
 
@@ -171,8 +188,17 @@ const routes = {
     const b = await readBody(req);
     if (!state.prospects.length) throw new HttpError(503, 'Prospect data still loading — try again in a moment');
     const excluded = Object.keys(draftedMap());
+    // Rank the pool by the source the user picked (or their own custom board).
+    let source = String(b.rankSource || 'drafttek');
+    let customIds = [];
+    if (source.startsWith('board:')) {
+      const row = user && db.prepare('SELECT items FROM boards WHERE id = ? AND user_id = ?').get(Number(source.slice(6)), user.id);
+      if (!row) throw new HttpError(400, 'That custom ranking was not found');
+      customIds = JSON.parse(row.items);
+      source = 'custom';
+    }
     return runMock({
-      order: state.order, prospects: state.prospects, teamNeeds: allTeamNeeds(),
+      order: state.order, prospects: rerank(state.prospects, source, customIds), teamNeeds: allTeamNeeds(),
       rounds: Math.max(1, Math.min(7, Number(b.rounds) || 1)),
       randomness: Number(b.randomness ?? 0.35),
       seed: Number(b.seed) || Math.floor(Math.random() * 2 ** 31),
@@ -195,8 +221,36 @@ const routes = {
   },
 };
 
+const boardRow = (r) => ({ id: r.id, name: r.name, items: JSON.parse(r.items), updatedAt: r.updated_at });
+function cleanBoard(body) {
+  const name = String(body.name || '').trim().slice(0, 60) || 'My rankings';
+  const items = [...new Set((Array.isArray(body.items) ? body.items : []).map(String))].slice(0, 700);
+  return { name, items: JSON.stringify(items) };
+}
+
 function matchRoute(method, path) {
   if (routes[`${method} ${path}`]) return { fn: routes[`${method} ${path}`] };
+  if (path === '/api/boards' && method === 'GET') return { fn: (req) =>
+    db.prepare('SELECT * FROM boards WHERE user_id = ? ORDER BY id').all(requireUser(req).id).map(boardRow) };
+  if (path === '/api/boards' && method === 'POST') return { fn: async (req) => {
+    const u = requireUser(req);
+    if (db.prepare('SELECT COUNT(*) AS n FROM boards WHERE user_id = ?').get(u.id).n >= 20) throw new HttpError(400, 'Limit of 20 rankings per account');
+    const { name, items } = cleanBoard(await readBody(req));
+    const { lastInsertRowid } = db.prepare('INSERT INTO boards (user_id, name, items) VALUES (?, ?, ?)').run(u.id, name, items);
+    return boardRow(db.prepare('SELECT * FROM boards WHERE id = ?').get(Number(lastInsertRowid)));
+  } };
+  const bm = path.match(/^\/api\/boards\/(\d+)$/);
+  if (bm && method === 'PUT') return { fn: async (req) => {
+    const u = requireUser(req);
+    const { name, items } = cleanBoard(await readBody(req));
+    const r = db.prepare(`UPDATE boards SET name = ?, items = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`).run(name, items, Number(bm[1]), u.id);
+    if (!r.changes) throw new HttpError(404, 'Ranking not found');
+    return boardRow(db.prepare('SELECT * FROM boards WHERE id = ?').get(Number(bm[1])));
+  } };
+  if (bm && method === 'DELETE') return { fn: (req) => {
+    db.prepare('DELETE FROM boards WHERE id = ? AND user_id = ?').run(Number(bm[1]), requireUser(req).id);
+    return { ok: true };
+  } };
   const m = path.match(/^\/api\/mocks\/(\d+)$/);
   if (m && method === 'DELETE') return { fn: (req) => {
     const u = requireUser(req);

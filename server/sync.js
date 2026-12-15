@@ -5,6 +5,7 @@ import { cacheGet, cacheSet } from './db.js';
 import { fetchDraft, fetchProspects, fetchNews, fetchRoster, fetchStandings, fetchSchedule, draftYearFor, RAVENS_ID } from './espn.js';
 import { fetchBigBoard, mergeBoards } from './bigboard.js';
 import { projectOrder } from './order.js';
+import { SOURCES, fetchCbsBoard, fetchOurladsBoard, attachSource } from './sources.js';
 import { rosterNeeds } from './needs.js';
 
 export const bus = new EventEmitter();
@@ -28,6 +29,7 @@ export const state = {
   standings: {},          // teamId -> current NFL record + playoff seed
   schedules: {},          // teamId -> regular-season games
   boardSource: '',        // where the prospect rankings come from
+  rankSources: {},        // sourceId -> { label, url, count } for sources that loaded
   prospects: [],
   news: [],
   rosters: {},            // teamId -> roster groups
@@ -39,7 +41,7 @@ export const state = {
 const key = (k) => `${k}:${SEASON}`;
 
 function load() {
-  for (const k of ['draft', 'prospects', 'news', 'rosters', 'sync', 'standings', 'schedules', 'boardSource']) {
+  for (const k of ['draft', 'prospects', 'news', 'rosters', 'sync', 'standings', 'schedules', 'boardSource', 'rankSources']) {
     const c = cacheGet(key(k));
     if (c) state[k] = c.value;
   }
@@ -153,11 +155,16 @@ async function syncNews() {
 
 async function syncProspects() {
   try {
-    const [espn, board] = await Promise.allSettled([fetchProspects(SEASON), fetchBigBoard(SEASON)]);
-    if (espn.status === 'rejected') console.warn(`[sync] ESPN prospects: ${espn.reason?.message}`);
-    if (board.status === 'rejected') console.warn(`[sync] DraftTek big board: ${board.reason?.message}`);
+    const [espn, board, cbs, ourlads] = await Promise.allSettled([fetchProspects(SEASON), fetchBigBoard(SEASON), fetchCbsBoard(SEASON), fetchOurladsBoard(SEASON)]);
+    for (const [n, r] of [['ESPN', espn], ['DraftTek', board], ['CBS', cbs], ['Ourlads', ourlads]]) if (r.status === 'rejected') console.warn(`[sync] ${n} rankings: ${r.reason?.message}`);
     const list = mergeBoards(espn.value || [], board.value || []);
+    if (cbs.value?.length) attachSource(list, 'cbs', cbs.value);
+    if (ourlads.value?.length) attachSource(list, 'ourlads', ourlads.value);
+    const counts = { drafttek: board.value?.length || 0, cbs: cbs.value?.length || 0, espn: espn.value?.length || 0, ourlads: ourlads.value?.length || 0 };
+    const rankSources = Object.fromEntries(Object.entries(counts).filter(([, n]) => n).map(([id, count]) => [id, { ...SOURCES[id], count }]));
     if (list.length) {
+      state.rankSources = rankSources;
+      cacheSet(key('rankSources'), rankSources);
       state.prospects = list;
       state.boardSource = board.value?.length ? `DraftTek ${SEASON} big board (${board.value.length}) + ESPN grades/reports` : 'ESPN';
       cacheSet(key('prospects'), list);

@@ -9,7 +9,7 @@ const TIERS = ['Must Have', 'Target', 'Value', 'Sleeper'];
 localStorage.removeItem('nv-last-mock');
 
 const S = {
-  user: null, st: null, prospects: [], pmap: new Map(), news: [], needs: null, wishlist: [], mocks: [],
+  user: null, st: null, prospects: [], raw: [], boards: [], rankSource: store.get('nv-rank-source', 'drafttek'), pmap: new Map(), news: [], needs: null, wishlist: [], mocks: [],
   compare: store.get('nv-compare', []),
   fresh: new Set(),
   ui: {
@@ -33,14 +33,57 @@ async function api(path, opts = {}) {
 }
 
 const load = {
-  state: async () => { S.st = await api('/api/state'); },
-  prospects: async () => { S.prospects = await api('/api/prospects'); S.pmap = new Map(S.prospects.map((p) => [p.id, p])); },
+  state: async () => { S.st = await api('/api/state'); applyRanking(); },
+  prospects: async () => { S.raw = await api('/api/prospects'); applyRanking(); },
+  boards: async () => { S.boards = S.user ? await api('/api/boards') : []; applyRanking(); },
   news: async () => { S.news = await api('/api/news'); },
   needs: async () => { S.needs = await api('/api/needs'); },
   me: async () => { S.user = (await api('/api/auth/me')).user; },
   wishlist: async () => { S.wishlist = S.user ? await api('/api/wishlist') : []; },
   mocks: async () => { S.mocks = S.user ? await api('/api/mocks') : []; },
 };
+
+// ------------------------------------------------------------------ ranking sources
+const SRC_ABBR = { drafttek: 'DT', cbs: 'CBS', espn: 'ESPN', ourlads: 'OL' };
+const normName = (n) => String(n || '').toLowerCase().replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/[^a-z]/g, '');
+
+/** Same ordering rule as the server: the chosen source's ranked players first, then everyone else by default order. */
+function rerank(list, source, customIds = []) {
+  const custom = new Map(customIds.map((id, i) => [String(id), i + 1]));
+  const key = (p) => (source === 'custom' ? custom.get(p.id) : p.ranks?.[source]) ?? Infinity;
+  return [...list].sort((a, b) => key(a) - key(b) || (a.baseRank ?? 9999) - (b.baseRank ?? 9999))
+    .map((p, i) => ({ ...p, overallRank: i + 1, sourceRank: key(p) === Infinity ? null : key(p) }));
+}
+
+function activeSource() {
+  const src = S.rankSource || 'drafttek';
+  if (src.startsWith('board:')) {
+    const b = S.boards.find((x) => `board:${x.id}` === src);
+    if (b) return { id: src, kind: 'custom', label: b.name, ids: b.items, count: b.items.length };
+  }
+  const avail = S.st?.rankSources || {};
+  const id = avail[src] ? src : avail.drafttek ? 'drafttek' : Object.keys(avail)[0] || 'drafttek';
+  return { id, kind: id, label: avail[id]?.label || 'Default', ids: [], count: avail[id]?.count || 0 };
+}
+
+function applyRanking() {
+  if (!S.raw.length) return;
+  const a = activeSource();
+  S.prospects = rerank(S.raw, a.kind === 'custom' ? 'custom' : a.kind, a.ids);
+  S.pmap = new Map(S.prospects.map((p) => [p.id, p]));
+}
+
+function sourcePicker(attrs = '') {
+  const a = activeSource();
+  const srcs = Object.entries(S.st?.rankSources || {});
+  return `<select class="input src-pick" data-in="rank-source" title="Whose rankings drive the app" ${attrs}>
+    <optgroup label="Published rankings">${srcs.map(([id, x]) => `<option value="${id}" ${a.id === id ? 'selected' : ''}>${h(x.label)} (${x.count})</option>`).join('')}</optgroup>
+    ${S.boards.length ? `<optgroup label="My rankings">${S.boards.map((b) => `<option value="board:${b.id}" ${a.id === `board:${b.id}` ? 'selected' : ''}>★ ${h(b.name)} (${b.items.length})</option>`).join('')}</optgroup>` : ''}
+  </select>`;
+}
+
+const rankChips = (p) => Object.keys(S.st?.rankSources || {}).filter((id) => p.ranks?.[id])
+  .map((id) => `<span class="rchip" title="${h(S.st.rankSources[id].label)} rank">${SRC_ABBR[id] || id} ${p.ranks[id]}</span>`).join('');
 
 // ------------------------------------------------------------------ derived helpers
 const RAV = () => S.st?.ravensId || '33';
@@ -122,6 +165,7 @@ function renderChrome() {
         : headline ? `<a class="hide-sm muted" href="${h(headline.url)}" target="_blank" rel="noopener" style="overflow:hidden;text-overflow:ellipsis">${h(headline.headline)}</a>` : ''}`;
   }
 
+  if (S.st?.rankSources && document.activeElement?.dataset?.in !== 'rank-source') $('#rankbox').innerHTML = `<label class="hide-sm mini" style="margin-right:6px">RANKINGS</label>${sourcePicker()}`;
   $('#userbox').innerHTML = S.user
     ? `<div class="userchip"><span class="avatar">${h(S.user.username[0].toUpperCase())}</span><span class="hide-sm">${h(S.user.username)}${S.user.isAdmin ? ' <span class="chip gold" style="padding:0 6px">ADMIN</span>' : ''}</span>
        <button class="btn sm ghost" data-act="logout">Sign out</button></div>`
@@ -139,6 +183,8 @@ function setLive(on) {
   el.className = `live ${on ? 'on' : 'off'}`;
   $('.lbl', el).textContent = on ? 'LIVE SYNC' : 'RECONNECTING';
 }
+
+const actionsExtra = {};
 
 // ------------------------------------------------------------------ views: board
 function viewBoard() {
@@ -206,6 +252,7 @@ function viewBoard() {
   return `
     <div class="h-row"><h1>Live <span>Draft Board</span></h1><div class="spacer"></div>
       <span class="chip ${st.orderSource === 'official' ? 'live' : 'gold'}">${st.orderSource === 'official' ? 'OFFICIAL ORDER' : 'PROJECTED FROM STANDINGS'}</span></div>
+    ${welcomeCard()}
     ${ravensHero()}
     ${pickCandidates()}
     <div class="status-strip">
@@ -232,7 +279,7 @@ function viewProspects() {
   const next = nextRavensPick();
   return `
     <div class="h-row"><h1>Prospect <span>Big Board</span></h1><div class="spacer"></div>
-      <span class="note">${S.prospects.length} prospects · ${h(S.st?.boardSource || 'ESPN')} · Ravens Fit blends value with team needs${next ? ` · Availability at BAL #${next.overall}` : ''}</span></div>
+      <span class="note">${S.prospects.length} prospects · ranked by <b class="gold">${h(activeSource().label)}</b> (change at top right) · Ravens Fit blends value with team needs${next ? ` · Availability at BAL #${next.overall}` : ''}</span></div>
     <div class="toolbar">
       <input class="input" style="width:240px" placeholder="Search name or school…" data-in="q" value="${h(S.ui.q)}">
       <div class="seg">${['ALL', ...POSITIONS].map((p) => `<button class="${S.ui.pos === p ? 'on' : ''}" data-act="pos" data-pos="${p}">${p}</button>`).join('')}</div>
@@ -258,7 +305,7 @@ function prospectTable() {
   const total = rows.length;
   rows = rows.slice(0, S.ui.limit);
   return `<table class="tbl"><thead><tr>
-      ${th('overallRank', 'Rk', 'num')}${th('name', 'Player')}<th>Pos</th><th>Cls</th><th>Ht / Wt</th>${th('espnRank', 'ESPN rk', 'num')}${th('posRank', 'Pos Rk', 'num')}<th>Proj. round</th>
+      ${th('overallRank', 'Rk', 'num')}${th('name', 'Player')}<th>Pos</th><th>Cls</th><th>Ht / Wt</th><th>Other boards</th>${th('posRank', 'Pos Rk', 'num')}<th>Proj. round</th>
       ${th('fit', 'Ravens fit')}<th>${next ? `Avail @ #${next.overall}` : 'Avail'}</th><th>Status</th><th></th></tr></thead><tbody>
     ${rows.map((p) => {
       const av = availability(p, next?.overall);
@@ -269,7 +316,7 @@ function prospectTable() {
         <td>${posTag(p.pos)}</td>
         <td class="mono">${h(p.cls || '')}</td>
         <td class="mono" style="white-space:nowrap">${h(p.displayHeight || '—')} · ${p.weight ?? '—'}</td>
-        <td class="num">${p.espnRank ?? '—'}</td>
+        <td><div class="rchips">${rankChips(p) || '<span class="muted">—</span>'}</div></td>
         <td class="num">${p.posRank ? `${h(p.pos)}${p.posRank}` : '—'}</td>
         <td class="mono">${projRound(p)}</td>
         <td><div class="fit"><div class="bar ${ft >= 70 ? 'gold' : ''}"><i style="width:${ft}%"></i></div><span class="mono">${ft}</span></div></td>
@@ -285,6 +332,22 @@ function prospectTable() {
 
 /** Round a prospect's consensus rank lands in (32 picks a round, roughly). */
 const projRound = (p) => (p.overallRank ? (p.overallRank > 7 * 32 + 20 ? 'UDFA' : `R${Math.min(7, Math.ceil(p.overallRank / 32))}`) : '—');
+
+// ------------------------------------------------------------------ first-visit help
+function welcomeCard() {
+  if (store.get('nv-welcome-done', false)) return '';
+  return `<div class="panel pad welcome" style="margin-bottom:20px">
+    <h2 class="sec">Welcome to the Nest 👋</h2>
+    <ol>
+      <li>The <b class="gold">big gold number</b> is where the Ravens would pick if the season ended today. It updates on its own after every game.</li>
+      <li><b>Tap any player</b> to see his details and scouting report.</li>
+      <li>Tap <b>Sign in / Join</b> (top right) to make a free account. Then tap ☆ next to players you like to save them to <b>My Targets</b>.</li>
+      <li>Try the <b>Mock Lab</b> to simulate the whole draft, and even make the Ravens' picks yourself.</li>
+    </ol>
+    <button class="btn primary" data-act="welcome-done">Got it</button>
+  </div>`;
+}
+actionsExtra['welcome-done'] = () => { store.set('nv-welcome-done', true); render(true); };
 
 // ------------------------------------------------------------------ Ravens pick projection
 function ravensHero() {
@@ -374,7 +437,7 @@ function viewTargets() {
     <div class="tlist" id="tlist">
       ${items.map((x, i) => {
         const av = availability(x.p, next?.overall);
-        return `<div class="trow ${x.p.drafted ? 'gone' : ''}" draggable="true" data-idx="${i}">
+        return `<div class="trow ${x.p.drafted ? 'gone' : ''}" draggable="true" data-list="wish" data-idx="${i}">
           <div class="handle" title="Drag to reorder">⋮⋮</div>
           <div class="rk">${i + 1}</div>
           <div class="player" data-act="detail" data-id="${h(x.id)}">${hs(x.p)}<div><b>${h(x.p.name)}</b><small>${posTag(x.p.pos)} ${h(x.p.college)} · Rk ${x.p.overallRank ?? '—'}</small></div></div>
@@ -508,7 +571,7 @@ function viewMock() {
         <option value="auto" ${m.mode === 'auto' ? 'selected' : ''}>Auto: best fit (BPA + need)</option>
         <option value="wishlist" ${m.mode === 'wishlist' ? 'selected' : ''} ${S.user ? '' : 'disabled'}>From my targets list${S.user ? '' : ' (sign in)'}</option>
         <option value="user" ${m.mode === 'user' ? 'selected' : ''}>I make the Ravens picks</option></select></div>
-      <div class="field"><label>Prospect pool</label><div class="mono" style="padding:8px 0">${S.st?.prospectCount || 0} ranked players</div></div>
+      <div class="field"><label>Rankings used</label>${sourcePicker('style="width:100%"')}</div>
       <button class="btn primary" data-act="mock-run" ${m.busy ? 'disabled' : ''}>${m.busy ? 'Simulating…' : '▶ Run mock'}</button>
     </div>${maxRounds < 7 ? `<p class="note" style="margin:10px 0 0">ESPN currently ranks ${S.st?.prospectCount} prospects, enough for ${maxRounds} round${maxRounds > 1 ? 's' : ''}; more rounds unlock as the big board grows.</p>` : ''}</div>`;
 
@@ -610,8 +673,128 @@ function showAuth(mode = 'login') {
   setTimeout(() => $('#auth-form input')?.focus(), 30);
 }
 
+// ------------------------------------------------------------------ views: my rankings
+const curBoard = () => S.boards.find((b) => b.id === S.ui.boardId) || S.boards[0] || null;
+let boardTimer;
+function saveBoard(b) {
+  applyRanking();
+  clearTimeout(boardTimer);
+  boardTimer = setTimeout(async () => {
+    try { const r = await api(`/api/boards/${b.id}`, { method: 'PUT', body: { name: b.name, items: b.items } }); Object.assign(b, r); }
+    catch (e) { toast('ERROR', h(e.message)); }
+  }, 400);
+}
+const rawById = (id) => S.raw.find((p) => p.id === id);
+
+function viewRankings() {
+  const head = `<div class="h-row"><h1>My <span>Rankings</span></h1><div class="spacer"></div>
+    <span class="note">Build your own big board, or paste one from any analyst. Pick it in the RANKINGS menu to drive the whole app.</span></div>`;
+  const sources = Object.entries(S.st?.rankSources || {});
+  const srcPanel = `<div class="panel pad" style="margin-bottom:18px"><h2 class="sec">Where the rankings come from</h2>
+    <div class="src-grid">${sources.map(([id, x]) => `<a class="src-card ${activeSource().id === id ? 'on' : ''}" href="${h(x.url)}" target="_blank" rel="noopener">
+      <b>${h(x.label)}</b><span>${x.count} players ranked</span></a>`).join('')}
+      <div class="src-card muted"><b>Mel Kiper, Todd McShay, PFF, The Athletic…</b><span>Not published as open data. Paste their list below with “Import a list”.</span></div></div>
+    <p class="note" style="margin:10px 0 0">Records, standings, schedules, rosters, news and live picks come from ESPN. Everything refreshes automatically.</p></div>`;
+  if (!S.user) return head + srcPanel + needLogin('your own rankings');
+  const b = curBoard();
+  const list = `<div class="panel pad">
+    <h2 class="sec">My boards</h2>
+    ${S.boards.map((x) => `<button class="btn ${b && x.id === b.id ? 'on' : 'ghost'}" style="width:100%;justify-content:space-between;margin-bottom:6px" data-act="board-open" data-id="${x.id}"><span>★ ${h(x.name)}</span><span class="muted mono">${x.items.length}</span></button>`).join('') || '<p class="note">No boards yet.</p>'}
+    <h2 class="sec" style="margin-top:18px">New board</h2>
+    <div class="field"><label>Name</label><input class="input" id="nb-name" placeholder="e.g. My Top 50" style="width:100%"></div>
+    <div class="field" style="margin-top:10px"><label>Start from</label><select class="input" id="nb-start" style="width:100%">
+      <option value="">Blank — I'll add players</option>${sources.map(([id, x]) => `<option value="${id}">${h(x.label)}'s top players</option>`).join('')}</select></div>
+    <div class="field" style="margin-top:10px"><label>How many</label><select class="input" id="nb-n" style="width:100%">${[25, 50, 100, 200].map((n) => `<option ${n === 50 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    <button class="btn primary" style="width:100%;margin-top:12px" data-act="board-create">Create board</button>
+  </div>`;
+  let main = `<div class="panel pad"><div class="empty"><b>Make your first board</b>Start blank, or copy a published top 50 and rearrange it to your taste.</div></div>`;
+  if (b) {
+    const using = activeSource().id === `board:${b.id}`;
+    main = `<div class="panel pad">
+      <div class="toolbar">
+        <input class="input" style="flex:1;min-width:180px;font-weight:700" data-in="board-name" value="${h(b.name)}" maxlength="60">
+        <button class="btn ${using ? 'on' : 'gold'}" data-act="board-use">${using ? '✓ Driving the app' : 'Use this ranking'}</button>
+        <button class="btn ghost" data-act="board-del">Delete</button>
+      </div>
+      <div class="grid-half" style="gap:14px;margin-bottom:14px">
+        <div><label class="mini">Add a player</label>
+          <input class="input" style="width:100%;margin-top:6px" placeholder="Search name or school…" data-in="board-q">
+          <div id="board-matches" class="toolbar" style="margin-top:8px"></div></div>
+        <div><label class="mini">Import a list (paste from Kiper or anyone — one player per line)</label>
+          <textarea class="input" id="board-import" rows="3" style="width:100%;margin-top:6px" placeholder="1. Jeremiah Smith, WR, Ohio State&#10;2. Colin Simmons, EDGE, Texas"></textarea>
+          <button class="btn sm" style="margin-top:6px" data-act="board-import">Match &amp; add</button> <span id="import-result" class="note"></span></div>
+      </div>
+      ${b.items.length ? `<div class="tlist">${b.items.map((id, i) => { const p = rawById(id); if (!p) return ''; return `
+        <div class="trow brow" draggable="true" data-list="board" data-idx="${i}">
+          <div class="handle" title="Drag to reorder">⋮⋮</div><div class="rk">${i + 1}</div>
+          <div class="player" data-act="detail" data-id="${h(p.id)}">${hs(p)}<div><b>${h(p.name)}</b><small>${posTag(p.pos)} ${h(p.college)}</small></div></div>
+          <div class="rchips">${rankChips(p)}</div>
+          <div style="white-space:nowrap">
+            <button class="btn icon sm" data-act="board-move" data-i="${i}" data-d="-1" title="Move up">↑</button>
+            <button class="btn icon sm" data-act="board-move" data-i="${i}" data-d="1" title="Move down">↓</button>
+            <button class="btn icon sm" data-act="board-rm" data-i="${i}" title="Remove">✕</button></div>
+        </div>`; }).join('')}</div>` : '<div class="empty"><b>Empty board</b>Search above or paste a list to add players.</div>'}
+    </div>`;
+  }
+  return head + srcPanel + `<div class="rank-layout">${list}${main}</div>`;
+}
+
+function parseImport(text) {
+  const byName = new Map(S.raw.map((p) => [normName(p.name), p]));
+  const matched = []; const missed = [];
+  for (let line of text.split(/\n/)) {
+    line = line.replace(/^\s*(#?\d+[.):-]?|[-*•])\s*/, '').trim();
+    if (!line) continue;
+    const parts = [line, line.split(/\s[-–—|]\s|,|\(|\t/)[0], line.split(/\s+/).slice(0, 2).join(' '), line.split(/\s+/).slice(0, 3).join(' ')];
+    const p = parts.map((x) => byName.get(normName(x))).find(Boolean);
+    if (p) matched.push(p.id); else missed.push(line);
+  }
+  return { matched, missed };
+}
+
+Object.assign(actionsExtra, {
+  'board-open': (el) => { S.ui.boardId = Number(el.dataset.id); render(true); },
+  'board-create': async () => {
+    const name = $('#nb-name').value.trim() || 'My rankings';
+    const src = $('#nb-start').value; const n = Number($('#nb-n').value);
+    const items = src ? rerank(S.raw, src).filter((p) => p.sourceRank).slice(0, n).map((p) => p.id) : [];
+    try {
+      const b = await api('/api/boards', { method: 'POST', body: { name, items } });
+      S.boards.push(b); S.ui.boardId = b.id; render(true); toast('BOARD CREATED', h(name), '', 2500);
+    } catch (e) { toast('ERROR', h(e.message)); }
+  },
+  'board-use': () => {
+    const b = curBoard(); S.rankSource = `board:${b.id}`; store.set('nv-rank-source', S.rankSource);
+    applyRanking(); render(true); toast('RANKINGS', `Your board <b style="all:unset;font-weight:700">${h(b.name)}</b> now drives the app.`, '', 3000);
+  },
+  'board-del': async () => {
+    const b = curBoard();
+    if (!confirm(`Delete "${b.name}"? This can't be undone.`)) return;
+    await api(`/api/boards/${b.id}`, { method: 'DELETE' });
+    S.boards = S.boards.filter((x) => x.id !== b.id); S.ui.boardId = null;
+    if (S.rankSource === `board:${b.id}`) { S.rankSource = 'drafttek'; store.set('nv-rank-source', S.rankSource); }
+    applyRanking(); render(true);
+  },
+  'board-add': (el) => {
+    const b = curBoard(); if (!b.items.includes(el.dataset.id)) b.items.push(el.dataset.id);
+    saveBoard(b); render(true); setTimeout(() => $('[data-in="board-q"]')?.focus(), 0);
+  },
+  'board-move': (el) => {
+    const b = curBoard(); const i = Number(el.dataset.i); const j = i + Number(el.dataset.d);
+    if (j < 0 || j >= b.items.length) return;
+    [b.items[i], b.items[j]] = [b.items[j], b.items[i]]; saveBoard(b); render(true);
+  },
+  'board-rm': (el) => { const b = curBoard(); b.items.splice(Number(el.dataset.i), 1); saveBoard(b); render(true); },
+  'board-import': () => {
+    const b = curBoard(); const { matched, missed } = parseImport($('#board-import').value);
+    const added = matched.filter((id) => !b.items.includes(id));
+    b.items.push(...added); saveBoard(b); render(true);
+    $('#import-result').innerHTML = `Added ${added.length}${matched.length > added.length ? ` (${matched.length - added.length} already on board)` : ''}.${missed.length ? ` <span style="color:var(--warn)">Couldn't find: ${missed.slice(0, 8).map(h).join(', ')}${missed.length > 8 ? '…' : ''}</span>` : ''}`;
+  },
+});
+
 // ------------------------------------------------------------------ routing / render
-const VIEWS = { board: viewBoard, prospects: viewProspects, targets: viewTargets, compare: viewCompare, intel: viewIntel, mock: viewMock };
+const VIEWS = { board: viewBoard, prospects: viewProspects, rankings: viewRankings, targets: viewTargets, compare: viewCompare, intel: viewIntel, mock: viewMock };
 const currentRoute = () => { const r = location.hash.replace(/^#\/?/, '').split('?')[0]; return VIEWS[r] ? r : 'board'; };
 let pendingRender = false;
 
@@ -641,7 +824,7 @@ async function runMock(keepSeed = false) {
   if (!keepSeed) { m.seed = Math.floor(Math.random() * 2 ** 31); m.userPicks = {}; }
   m.busy = true; render(true);
   try {
-    m.result = await api('/api/mock/run', { method: 'POST', body: { rounds: m.rounds, randomness: m.randomness / 100, ravensMode: m.mode, seed: m.seed, userPicks: m.userPicks } });
+    m.result = await api('/api/mock/run', { method: 'POST', body: { rounds: m.rounds, randomness: m.randomness / 100, ravensMode: m.mode, seed: m.seed, userPicks: m.userPicks, rankSource: activeSource().id } });
   } catch (e) { toast('MOCK FAILED', h(e.message)); }
   m.busy = false; render(true);
 }
@@ -649,7 +832,7 @@ async function runMock(keepSeed = false) {
 const actions = {
   'close-modal': (el, e) => { if (e.target === el || el.classList.contains('close') || el.dataset.act === 'close-modal' && !e.target.closest('[data-stop]')) closeModal(); },
   auth: (el) => showAuth(el.dataset.mode || 'login'),
-  logout: async () => { await api('/api/auth/logout', { method: 'POST' }); S.user = null; S.wishlist = []; S.mocks = []; render(true); toast('SIGNED OUT', 'See you on draft night.'); },
+  logout: async () => { await api('/api/auth/logout', { method: 'POST' }); S.user = null; S.wishlist = []; S.mocks = []; S.boards = []; applyRanking(); render(true); toast('SIGNED OUT', 'See you on draft night.'); },
   detail: (el) => showDetail(el.dataset.id),
   round: (el) => { S.ui.round = el.dataset.r === 'all' ? 'all' : Number(el.dataset.r); render(true); },
   'ravens-only': () => { S.ui.ravensOnly = !S.ui.ravensOnly; render(true); },
@@ -720,7 +903,7 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   if (el.dataset.act === 'close-modal') { if (e.target.closest('[data-stop]') && !e.target.closest('.close')) return; return closeModal(); }
   e.preventDefault();
-  actions[el.dataset.act]?.(el, e);
+  (actions[el.dataset.act] || actionsExtra[el.dataset.act])?.(el, e);
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
@@ -740,6 +923,12 @@ document.addEventListener('input', (e) => {
     const w = S.wishlist.find((x) => x.id === e.target.dataset.id);
     if (w) { w.notes = v; clearTimeout(notesTimer); notesTimer = setTimeout(saveWishlist, 600); }
   }
+  if (k === 'board-name') { const b = curBoard(); if (b) { b.name = v.slice(0, 60); saveBoard(b); } }
+  if (k === 'board-q') {
+    const b = curBoard(); const q = v.trim().toLowerCase();
+    const m = q ? S.prospects.filter((p) => !b.items.includes(p.id) && `${p.name} ${p.college}`.toLowerCase().includes(q)).slice(0, 8) : [];
+    $('#board-matches').innerHTML = m.map((p) => `<button class="btn sm" data-act="board-add" data-id="${h(p.id)}">+ ${h(p.name)} <span class="muted">${h(p.pos)}</span></button>`).join('');
+  }
   if (k === 'm-rand') { S.ui.mock.randomness = Number(v); e.target.closest('.field').querySelector('label').textContent = `Chaos · ${v}%`; }
 });
 document.addEventListener('change', (e) => {
@@ -748,6 +937,11 @@ document.addEventListener('change', (e) => {
   if (k === 'tier') { const w = S.wishlist.find((x) => x.id === e.target.dataset.id); if (w) { w.tier = e.target.value; e.target.className = `input tier-${w.tier}`; saveWishlist(); } }
   if (k === 'm-rounds') S.ui.mock.rounds = Number(e.target.value);
   if (k === 'm-mode') S.ui.mock.mode = e.target.value;
+  if (k === 'rank-source') {
+    S.rankSource = e.target.value; store.set('nv-rank-source', S.rankSource);
+    applyRanking(); e.target.blur(); render(true);
+    toast('RANKINGS', `Now using <b style="all:unset;font-weight:700">${h(activeSource().label)}</b> across the board, candidates and mocks.`, '', 3000);
+  }
 });
 document.addEventListener('submit', async (e) => {
   if (e.target.id === 'needs-form') { e.preventDefault(); return actions['save-needs'](null, e); }
@@ -758,7 +952,7 @@ document.addEventListener('submit', async (e) => {
   try {
     const { user } = await api(`/api/auth/${mode === 'login' ? 'login' : 'register'}`, { method: 'POST', body: { username: f.get('username'), password: f.get('password') } });
     S.user = user; closeModal();
-    await Promise.all([load.wishlist(), load.mocks()]);
+    await Promise.all([load.wishlist(), load.mocks(), load.boards()]);
     render(true);
     toast(mode === 'login' ? 'SIGNED IN' : 'WELCOME TO THE NEST', `Hi ${h(user.username)}${user.isAdmin ? ' — you are the admin (first account) and can edit the needs board.' : '.'}`);
   } catch (err) { $('#auth-err').textContent = err.message; }
@@ -772,8 +966,13 @@ document.addEventListener('dragover', (e) => { const r = e.target.closest?.('.tr
 document.addEventListener('drop', async (e) => {
   const r = e.target.closest?.('.trow'); if (!r || dragIdx == null) return;
   e.preventDefault();
-  const visible = S.wishlist.filter((w) => S.pmap.has(w.id));
   const to = Number(r.dataset.idx);
+  if (r.dataset.list === 'board') {
+    const b = curBoard();
+    const [moved] = b.items.splice(dragIdx, 1); b.items.splice(to, 0, moved);
+    dragIdx = null; saveBoard(b); return render(true);
+  }
+  const visible = S.wishlist.filter((w) => S.pmap.has(w.id));
   const [moved] = visible.splice(dragIdx, 1); visible.splice(to, 0, moved);
   S.wishlist = [...visible, ...S.wishlist.filter((w) => !S.pmap.has(w.id))];
   dragIdx = null; render(true); await saveWishlist();
@@ -815,7 +1014,7 @@ setInterval(async () => { await Promise.allSettled([load.state(), load.news()]);
 (async function boot() {
   render(true);
   await Promise.allSettled([load.me(), load.state(), load.prospects(), load.news(), load.needs()]);
-  await Promise.allSettled([load.wishlist(), load.mocks()]);
+  await Promise.allSettled([load.wishlist(), load.mocks(), load.boards()]);
   render(true);
   connect();
 })();

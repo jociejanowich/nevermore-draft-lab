@@ -12,6 +12,20 @@ Requires Node 22.13+ (uses the built-in `node:sqlite`; no `npm install` needed).
 npm start            # http://localhost:4127
 ```
 
+## Where the data comes from
+
+| Data | Source |
+|---|---|
+| Live picks, draft status, official order | ESPN draft feed |
+| Standings, schedules ("if the season ended today" order) | ESPN |
+| Rosters (team needs), news | ESPN |
+| Prospect rankings | **DraftTek** (655), **CBS Sports** (200), **ESPN** (100), **Ourlads** (64). Pick one from the RANKINGS menu |
+| Scouting reports, headshots | ESPN |
+
+Analysts who don't publish open data (Mel Kiper, PFF, The Athletic…) can be added by pasting
+their list into **My Rankings → Import a list**. Every account can build its own boards
+(e.g. "My Top 50"), and choosing one re-ranks the Big Board, pick candidates and mock drafts.
+
 ## What updates automatically
 
 | Feed | Source | Refresh |
@@ -24,6 +38,12 @@ npm start            # http://localhost:4127
 
 The server pushes changes to every open browser over Server-Sent Events (pick alerts,
 news alerts); the board re-renders without a refresh.
+
+## Sharing it (hosting)
+
+The app has to run on a server for other people to open it. It ships with a `Dockerfile`, so any
+host that runs containers works. Mount a persistent volume at `/data` so accounts survive restarts.
+Cookies are marked `Secure` automatically behind an HTTPS proxy, and sign-in is rate-limited.
 
 ## Users
 
