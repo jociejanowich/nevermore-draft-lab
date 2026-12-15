@@ -4,6 +4,7 @@ services:
     name: nevermore-draft-lab
     runtime: node
     plan: free
+    region: oregon            # same area as the Turso database (US West)
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /healthz
