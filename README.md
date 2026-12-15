@@ -7,6 +7,33 @@ data that updates automatically from ESPN's public NFL feeds.
 **Live site: https://nevermore-draft-lab.onrender.com** (works in any browser on phone, tablet
 or computer; tap **Sign in / Join** to make a free account).
 
+## Features
+
+| Page | What it does |
+|---|---|
+| **Live Board** | Every pick as it happens, plus the Ravens' projected pick ("if the season ended today"), all 7 of their picks and 5 candidates for each |
+| **Big Board** | 680 prospects across all 7 rounds, ranked by the source you choose, with each source's rank shown side by side |
+| **My Rankings** | Build your own boards (e.g. "My Top 50") from scratch, from a source's top N, or by pasting any list |
+| **My Targets** | Your personal shortlist, in **your** order (see below) |
+| **Compare** | Up to 4 players side by side |
+| **Needs & News** | Ravens needs from a roster scan, plus Ravens and draft news |
+| **Mock Lab** | 1-7 round mock drafts; Ravens picks can be automatic, from your targets, or made by you |
+
+### My Targets: your order, not the experts'
+
+Star (☆) a player anywhere in the app to add him to My Targets. Your list is ranked by how much
+**you** like each player: if your favorite is the 80th-ranked prospect, make him your #1. Each row
+shows your number in large type and his overall rank underneath.
+
+- **Move a player:** type a number in his rank box, tap **⤒** to make him your #1, use **↑ ↓**,
+  or drag **⋮⋮** (computer).
+- **Sort by:** **My order** (default, the only view you can rearrange), **Overall rank** or
+  **Tier**. The other views never change your saved order, and the app remembers your choice.
+- **Tiers and notes:** tag each player Must Have / Target / Value / Sleeper and add scouting notes.
+- **Where your order is used:** the "top realistic target" box and the Mock Lab's
+  **From my targets list** mode take your highest-ranked available player first.
+- Saved to your account, so it's the same on every phone and computer you sign in on.
+
 ## Run it
 
 Requires Node 22.13+. Run `npm install` once.
@@ -107,7 +134,7 @@ Running locally without Turso still works: data goes to `data/nevermore.db`.
 ## Users
 
 - Accounts are username + password (scrypt-hashed), with a 30-day session cookie.
-- Each user has their own **targets list** (order, tier, notes), **custom rankings** and **saved mocks**.
+- Each user has their own **targets list** (their own order, tiers, notes), **custom rankings** and **saved mocks**.
 - The **first account created is the admin** and can edit the Ravens needs priorities,
   which everyone sees.
 
