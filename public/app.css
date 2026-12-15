@@ -351,3 +351,21 @@ input[type=range] { width: 100%; accent-color: var(--violet); }
 .trow .rk-in:focus { outline: none; border-color: var(--gold); background: rgba(0, 0, 0, .3); }
 .trow { grid-template-columns: 34px 44px minmax(220px, 1.4fr) 120px 1.2fr 150px auto; }
 @media (max-width: 1100px) { .trow { grid-template-columns: 28px 38px 1fr 110px auto; } }
+
+/* Needs: ranked with need levels */
+.need { grid-template-columns: 30px auto 1fr !important; }
+.need-rank { font: 800 16px var(--disp); color: var(--muted); text-align: center; }
+.need-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 5px; }
+.need-legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 10px; }
+.nl { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; border: 1px solid; }
+.nl-top { color: #ff8a8a; border-color: rgba(255, 90, 90, .55); background: rgba(255, 70, 70, .12); }
+.nl-high { color: var(--gold2); border-color: rgba(240, 190, 60, .55); background: rgba(240, 190, 60, .1); }
+.nl-med { color: #b9a6ff; border-color: rgba(150, 120, 255, .5); background: rgba(150, 120, 255, .1); }
+.nl-low { color: var(--muted); border-color: var(--line2); background: transparent; }
+.need-tier { margin: 16px 0 6px; font: 800 12px var(--disp); letter-spacing: .14em; text-transform: uppercase; border-bottom: 1px solid var(--line); padding-bottom: 5px; border-color: currentColor; background: none !important; border-top: 0; border-left: 0; border-right: 0; border-radius: 0; }
+.need-tier span { margin-left: 10px; font: 500 12px var(--body, inherit); letter-spacing: 0; text-transform: none; color: var(--muted); }
+.bar.nlbar-top i { background: linear-gradient(90deg, #ff6a6a, #ff9d7a); }
+.bar.nlbar-high i { background: linear-gradient(90deg, #f0be3c, #ffd56b); }
+.bar.nlbar-med i { background: linear-gradient(90deg, #6d4cff, #a58bff); }
+.bar.nlbar-low i { background: #4a4470; }
+.need-head .mono { font-size: 12px; white-space: nowrap; }

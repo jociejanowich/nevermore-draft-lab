@@ -48,7 +48,8 @@ export function rosterNeeds(groups) {
     const score = +(0.5 * depth + 0.3 * age + 0.05 * inj + 0.15 * vets).toFixed(3);
     // An established starter (31 or younger, 4+ seasons) on the roster — even if currently out —
     // means QB is not a real draft need regardless of depth/age math.
-    const franchiseQB = pos === 'QB' && (g.players || []).find((p) => p.age && p.age <= 31 && (p.exp ?? 0) >= 4);
+    const franchiseQB = pos === 'QB' && (g.players || []).filter((p) => p.age && p.age <= 31 && (p.exp ?? 0) >= 4)
+      .sort((a, b) => (b.exp ?? 0) - (a.exp ?? 0))[0]; // most experienced qualifying QB is the starter
 
     const r1 = (x) => Math.round(x * 10) / 10;
     const reasons = [];

@@ -521,12 +521,28 @@ function viewCompare() {
 }
 
 // ------------------------------------------------------------------ views: intel (needs + news)
+// Need levels are relative to the biggest need, so the list always separates real priorities
+// from positions that are set, whatever the absolute scores are this time of year.
+const NEED_LEVELS = [
+  { k: 'top', label: 'Top need', min: 0.85, desc: 'Biggest holes on the roster; prime targets early' },
+  { k: 'high', label: 'High', min: 0.6, desc: 'Worth an early-to-mid pick' },
+  { k: 'med', label: 'Moderate', min: 0.4, desc: 'Add depth or a future starter' },
+  { k: 'low', label: 'Low', min: 0, desc: 'In good shape; only for great value' },
+];
+function needLevels(ranked) {
+  const max = Math.max(...ranked.map((r) => r.score), 0.05);
+  const fn = (r) => NEED_LEVELS.find((l) => r.score / max >= l.min);
+  fn.max = max;
+  return fn;
+}
+
 function viewIntel() {
   const nd = S.needs;
   const head = `<div class="h-row"><h1>Ravens <span>Needs &amp; Draft Intel</span></h1></div>`;
   if (!nd) return head + loader();
   const ranked = POSITIONS.map((pos) => ({ pos, score: nd.blended[pos], cur: nd.curated.find((c) => c.pos === pos), ros: nd.roster[pos] }))
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => b.score - a.score || POSITIONS.indexOf(a.pos) - POSITIONS.indexOf(b.pos));
+  const level = needLevels(ranked);
   const needsPanel = S.ui.editNeeds ? `
     <form id="needs-form">${nd.curated.slice().sort((a, b) => POSITIONS.indexOf(a.pos) - POSITIONS.indexOf(b.pos)).map((c) => `
       <div class="need-edit">${posTag(c.pos)}
@@ -534,17 +550,20 @@ function viewIntel() {
         <input class="input" name="n-${c.pos}" value="${h(c.note)}" maxlength="400" placeholder="Optional note"></div>`).join('')}
       <div style="display:flex;gap:10px;margin-top:12px"><button class="btn primary" data-act="save-needs">Save needs board</button><button class="btn ghost" type="button" data-act="edit-needs">Cancel</button></div>
     </form>`
-    : ranked.map((r) => {
+    : `<div class="need-legend">${NEED_LEVELS.map((l) => `<span class="nl nl-${l.k}">${l.label}</span>`).join('')}<span class="note">compared with the other positions</span></div>` + ranked.map((r, i) => {
       const pct = Math.round(r.score * 100);
+      const lv = level(r);
+      const prevLv = i ? level(ranked[i - 1]) : null;
       const best = S.prospects.filter((p) => !p.drafted && group(p.pos) === r.pos).slice(0, 3);
-      return `<div class="need">${posTag(r.pos)}
-        <div><div class="bar ${pct >= 65 ? 'gold' : ''}" style="height:8px"><i style="width:${pct}%"></i></div>
+      return `${lv !== prevLv ? `<div class="need-tier nl-${lv.k}">${lv.label}<span>${lv.desc}</span></div>` : ''}<div class="need need-${lv.k}">
+        <div class="need-rank">#${i + 1}</div>${posTag(r.pos)}
+        <div><div class="need-head"><span class="nl nl-${lv.k}">${lv.label}</span><span class="mono muted">need score ${pct}/100</span></div>
+          <div class="bar nlbar-${lv.k}" style="height:8px"><i style="width:${Math.max(4, Math.round((r.score / level.max) * 100))}%"></i></div>
           ${r.cur?.priority ? `<div class="meta"><span class="chip gold" style="padding:0 6px;font-size:10px">ADMIN PRIORITY ${r.cur.priority}/5</span> ${h(r.cur.note)}</div>` : ''}
           <div class="meta mono" style="font-size:11.5px">ROSTER: ${h(r.ros?.reason || '—')}${r.ros?.count != null ? ` · ${r.ros.count} active${r.ros.pooled ? ' (EDGE/LB pooled)' : ''}` : ''}</div>
           ${r.ros?.players?.length ? `<div class="meta">${r.ros.players.filter((x) => !x.injured).slice(0, 6).map((x) => `${h(x.name)} <span class="mono">${x.age ?? ''}</span>`).join(' · ')}${r.ros.players.some((x) => x.injured) ? ` · <span style="color:var(--bad)">IR/out: ${r.ros.players.filter((x) => x.injured).map((x) => h(x.name)).join(', ')}</span>` : ''}</div>` : ''}
-          ${best.length && pct >= 45 ? `<div class="meta">Top available: ${best.map((p) => `<a data-act="detail" data-id="${h(p.id)}" style="cursor:pointer">${h(p.name)}</a> <span class="mono">(#${p.overallRank ?? '—'})</span>`).join(', ')}</div>` : ''}
-        </div>
-        <div class="score ${pct >= 65 ? 'gold' : ''}">${pct}</div></div>`;
+          ${best.length && (lv.k === 'top' || lv.k === 'high') ? `<div class="meta">Top available: ${best.map((p) => `<a data-act="detail" data-id="${h(p.id)}" style="cursor:pointer">${h(p.name)}</a> <span class="mono">(#${p.overallRank ?? '—'})</span>`).join(', ')}</div>` : ''}
+        </div></div>`;
     }).join('');
 
   const tabs = [['all', 'All'], ['ravens', 'Ravens'], ['draft', 'Draft']];

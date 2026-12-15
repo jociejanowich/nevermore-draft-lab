@@ -16,7 +16,7 @@ or computer; tap **Sign in / Join** to make a free account).
 | **My Rankings** | Build your own boards (e.g. "My Top 50") from scratch, from a source's top N, or by pasting any list |
 | **My Targets** | Your personal shortlist, in **your** order (see below) |
 | **Compare** | Up to 4 players side by side |
-| **Needs & News** | Ravens needs from a roster scan, plus Ravens and draft news |
+| **Needs & News** | Ravens positional needs ranked from biggest to smallest, grouped as **Top need / High / Moderate / Low** with a 0-100 need score and the top available prospects for the biggest needs; plus Ravens and draft news |
 | **Mock Lab** | 1-7 round mock drafts; Ravens picks can be automatic, from your targets, or made by you |
 
 ### My Targets: your order, not the experts'
