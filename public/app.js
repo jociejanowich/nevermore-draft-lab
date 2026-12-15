@@ -15,7 +15,7 @@ const S = {
   ui: {
     round: null, ravensOnly: false,
     pos: 'ALL', q: '', hideGone: true, sort: 'overallRank', dir: 1, limit: 150,
-    newsTab: 'all', editNeeds: false, cmpQ: '',
+    newsTab: 'all', editNeeds: false, cmpQ: '', tsort: store.get('nv-target-sort', 'mine'),
     mock: { rounds: 1, randomness: 35, mode: 'auto', seed: null, userPicks: {}, result: null, busy: false },
   },
 };
@@ -414,39 +414,50 @@ function needLogin(what) {
     <button class="btn primary" data-act="auth">Sign in / Create account</button></div></div>`;
 }
 
+const TARGET_SORTS = { mine: 'My order', rank: 'Overall rank', tier: 'Tier' };
 function viewTargets() {
+  const sort = TARGET_SORTS[S.ui.tsort] ? S.ui.tsort : 'mine';
   const head = `<div class="h-row"><h1>My <span>Targets</span></h1><div class="spacer"></div>
-    ${S.user ? `<span class="note">Drag ⋮⋮ to reorder · your order drives "Wishlist" mode in the Mock Lab</span>` : ''}</div>`;
+    ${S.user ? `<span class="note">${sort === 'mine' ? 'Your #1 is the player you like most, whatever his overall rank. Drag ⋮⋮, use ↑ ↓ ⤒, or type a number to move him.' : 'Viewing only. Switch to <b>My order</b> to rearrange.'}</span>` : ''}</div>`;
   if (!S.user) return head + needLogin('your target list');
   const next = nextRavensPick();
-  const items = S.wishlist.map((w) => ({ ...w, p: S.pmap.get(w.id) })).filter((x) => x.p);
+  const items = S.wishlist.map((w) => ({ ...w, p: S.pmap.get(w.id) })).filter((x) => x.p).map((x, i) => ({ ...x, my: i + 1 }));
   if (!items.length) {
     return head + `<div class="panel pad"><div class="empty"><b>No targets yet</b>Add players from the Big Board with ☆, or from any player card.<br><br>
       <a class="btn primary" href="#/prospects">Open Big Board</a></div></div>`;
   }
   const bestAvail = next && items.find((x) => !x.p.drafted && availability(x.p, next.overall).pct >= 50);
   const counts = TIERS.map((t) => `<span class="chip ${t === 'Must Have' ? 'gold' : ''}">${t.toUpperCase()} · ${items.filter((x) => x.tier === t).length}</span>`).join(' ');
+  const shown = [...items];
+  if (sort === 'rank') shown.sort((a, b) => (a.p.overallRank ?? 1e9) - (b.p.overallRank ?? 1e9));
+  if (sort === 'tier') shown.sort((a, b) => TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier) || a.my - b.my);
+  const mine = sort === 'mine';
   return head + `
     <div class="status-strip" style="grid-template-columns:1fr 1fr 1.4fr">
       <div class="panel stat"><label>On your board</label><div class="v">${items.length}</div><div class="s">${items.filter((x) => x.p.drafted).length} already drafted</div></div>
       <div class="panel stat"><label>Tiers</label><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${counts}</div></div>
-      <div class="panel stat"><label>Best realistic target at ${next ? '#' + next.overall : 'next pick'}</label>
+      <div class="panel stat"><label>Your top realistic target at ${next ? '#' + next.overall : 'next pick'}</label>
         <div class="v gold" style="font-size:19px">${bestAvail ? h(bestAvail.p.name) : '—'}</div>
-        <div class="s">${bestAvail ? `${h(bestAvail.p.pos)} · ${availability(bestAvail.p, next.overall).pct}% chance he's there` : 'Add more targets in range of the Ravens pick'}</div></div>
+        <div class="s">${bestAvail ? `Your #${bestAvail.my} · ${h(bestAvail.p.pos)} · ${availability(bestAvail.p, next.overall).pct}% chance he's there` : 'Add more targets in range of the Ravens pick'}</div></div>
+    </div>
+    <div class="toolbar"><span class="muted" style="font-size:12px;letter-spacing:.08em">SORT BY</span>
+      <div class="seg">${Object.entries(TARGET_SORTS).map(([k, label]) => `<button class="btn sm ${k === sort ? 'on' : ''}" data-act="tsort" data-k="${k}">${label}</button>`).join('')}</div>
     </div>
     <div class="tlist" id="tlist">
-      ${items.map((x, i) => {
+      ${shown.map((x) => {
         const av = availability(x.p, next?.overall);
-        return `<div class="trow ${x.p.drafted ? 'gone' : ''}" draggable="true" data-list="wish" data-idx="${i}">
-          <div class="handle" title="Drag to reorder">⋮⋮</div>
-          <div class="rk">${i + 1}</div>
-          <div class="player" data-act="detail" data-id="${h(x.id)}">${hs(x.p)}<div><b>${h(x.p.name)}</b><small>${posTag(x.p.pos)} ${h(x.p.college)} · Rk ${x.p.overallRank ?? '—'}</small></div></div>
+        return `<div class="trow ${x.p.drafted ? 'gone' : ''}" ${mine ? `draggable="true" data-list="wish" data-idx="${x.my - 1}"` : ''}>
+          <div class="handle" title="${mine ? 'Drag to reorder' : ''}">${mine ? '⋮⋮' : ''}</div>
+          ${mine ? `<input class="rk rk-in" type="number" min="1" max="${items.length}" value="${x.my}" data-in="wishpos" data-id="${h(x.id)}" title="Your rank: type a number to move him" aria-label="Your rank for ${h(x.p.name)}">`
+                 : `<div class="rk" title="Your rank">${x.my}</div>`}
+          <div class="player" data-act="detail" data-id="${h(x.id)}">${hs(x.p)}<div><b>${h(x.p.name)}</b><small>${posTag(x.p.pos)} ${h(x.p.college)} · Overall #${x.p.overallRank ?? '—'}</small></div></div>
           <select class="input tier-${h(x.tier)}" data-in="tier" data-id="${h(x.id)}">${TIERS.map((t) => `<option ${t === x.tier ? 'selected' : ''}>${t}</option>`).join('')}</select>
           <input class="input notes" placeholder="Scouting notes…" data-in="notes" data-id="${h(x.id)}" value="${h(x.notes)}">
           <div class="avail ${x.p.drafted ? 'lo' : av?.cls || ''}">${x.p.drafted ? `Taken #${x.p.drafted.overall} ${h(team(x.p.drafted.teamId).abbr)}` : av ? `${av.pct}% @ #${next.overall} · ${av.label}` : ''}</div>
           <div style="white-space:nowrap">
+            ${mine ? `<button class="btn icon sm" data-act="wish-top" data-id="${h(x.id)}" title="Make him my #1">⤒</button>
             <button class="btn icon sm" data-act="wish-move" data-id="${h(x.id)}" data-d="-1" title="Move up">↑</button>
-            <button class="btn icon sm" data-act="wish-move" data-id="${h(x.id)}" data-d="1" title="Move down">↓</button>
+            <button class="btn icon sm" data-act="wish-move" data-id="${h(x.id)}" data-d="1" title="Move down">↓</button>` : ''}
             <button class="btn icon sm ${S.compare.includes(x.id) ? 'on' : ''}" data-act="toggle-cmp" data-id="${h(x.id)}" title="Compare">⇄</button>
             <button class="btn icon sm" data-act="toggle-wish" data-id="${h(x.id)}" title="Remove">✕</button>
           </div></div>`;
@@ -814,6 +825,17 @@ document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender
 window.addEventListener('hashchange', () => { render(true); window.scrollTo(0, 0); });
 
 // ------------------------------------------------------------------ actions
+/** Puts a target at position `to` (0-based) among the visible targets and saves. */
+async function moveWish(id, to) {
+  const visible = S.wishlist.filter((w) => S.pmap.has(w.id));
+  const from = visible.findIndex((w) => w.id === id);
+  if (from < 0) return;
+  to = Math.max(0, Math.min(visible.length - 1, to));
+  const [moved] = visible.splice(from, 1); visible.splice(to, 0, moved);
+  S.wishlist = [...visible, ...S.wishlist.filter((w) => !S.pmap.has(w.id))];
+  render(true); await saveWishlist();
+}
+
 async function saveWishlist() {
   try { S.wishlist = await api('/api/wishlist', { method: 'PUT', body: { items: S.wishlist } }); }
   catch (e) { toast('ERROR', h(e.message)); }
@@ -869,6 +891,8 @@ const actions = {
     [S.wishlist[i], S.wishlist[j]] = [S.wishlist[j], S.wishlist[i]];
     render(true); await saveWishlist();
   },
+  tsort: (el) => { S.ui.tsort = el.dataset.k; store.set('nv-target-sort', S.ui.tsort); render(true); },
+  'wish-top': async (el) => { await moveWish(el.dataset.id, 0); toast('MY #1', h(S.pmap.get(el.dataset.id)?.name || ''), '', 2000); },
   'news-tab': (el) => { S.ui.newsTab = el.dataset.k; render(true); },
   'edit-needs': () => { S.ui.editNeeds = !S.ui.editNeeds; render(true); },
   'save-needs': async (el, e) => {
@@ -935,6 +959,7 @@ document.addEventListener('change', (e) => {
   const k = e.target.dataset?.in;
   if (k === 'hideGone') { S.ui.hideGone = e.target.checked; $('#ptable').innerHTML = prospectTable(); }
   if (k === 'tier') { const w = S.wishlist.find((x) => x.id === e.target.dataset.id); if (w) { w.tier = e.target.value; e.target.className = `input tier-${w.tier}`; saveWishlist(); } }
+  if (k === 'wishpos') { const n = Math.round(Number(e.target.value)); if (n >= 1) moveWish(e.target.dataset.id, n - 1); else render(true); }
   if (k === 'm-rounds') S.ui.mock.rounds = Number(e.target.value);
   if (k === 'm-mode') S.ui.mock.mode = e.target.value;
   if (k === 'rank-source') {
