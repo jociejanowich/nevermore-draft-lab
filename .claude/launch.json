@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "nevermore", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 4127 },
+    { "name": "nevermore-replay", "runtimeExecutable": "npm", "runtimeArgs": ["run", "replay"], "port": 4128, "env": { "PORT": "4128" } }
+  ]
+}

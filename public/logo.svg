@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Nevermore Draft Lab">
+  <defs>
+    <linearGradient id="nvBody" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4b2bd1"/>
+      <stop offset="0.55" stop-color="#241773"/>
+      <stop offset="1" stop-color="#0b0620"/>
+    </linearGradient>
+    <linearGradient id="nvFrame" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b9a4ff"/>
+      <stop offset="1" stop-color="#5b3df0"/>
+    </linearGradient>
+    <radialGradient id="nvEye">
+      <stop offset="0" stop-color="#fff6c8"/>
+      <stop offset="0.45" stop-color="#e8c24a"/>
+      <stop offset="1" stop-color="#c9a227" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="nvGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="1.6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- hex frame -->
+  <polygon points="50,3 91,26.5 91,73.5 50,97 9,73.5 9,26.5" fill="#07051a" stroke="url(#nvFrame)" stroke-width="2.2"/>
+  <polygon points="50,9 86,29.5 86,70.5 50,91 14,70.5 14,29.5" fill="none" stroke="#7c5cff" stroke-opacity=".25" stroke-width=".8" stroke-dasharray="3 2"/>
+  <!-- circuit traces -->
+  <g stroke="#8f6bff" stroke-width="1.4" fill="none" stroke-linecap="round" filter="url(#nvGlow)">
+    <path d="M77 53 H87"/>
+    <path d="M72 72 V82 H80"/>
+    <path d="M57 71 V85"/>
+    <path d="M70 22 L76 16 H82"/>
+  </g>
+  <g fill="#c9a227">
+    <circle cx="88.5" cy="53" r="2"/>
+    <circle cx="81.5" cy="82" r="2"/>
+    <circle cx="57" cy="86.5" r="2"/>
+    <circle cx="83.5" cy="16" r="2"/>
+  </g>
+  <!-- raven head (faceted, facing left) -->
+  <path d="M10 48 L31 38.5 L40 29 L52 21.5 L66 21 L77 28.5 L83 38 L77 41.5 L85 49 L77 52.5 L82 62 L72 73 L56 71.5 L49 63 L35 53 L12 50 Z"
+        fill="url(#nvBody)" stroke="#a58bff" stroke-width="1.3" stroke-linejoin="round"/>
+  <!-- facet lines -->
+  <g stroke="#b9a4ff" stroke-opacity=".45" stroke-width=".7" fill="none">
+    <path d="M31 38.5 L50 36 L40 29"/>
+    <path d="M50 36 L52 21.5"/>
+    <path d="M50 36 L66 21 M50 36 L77 28.5"/>
+    <path d="M50 36 L83 38 M50 36 L64 52 L77 52.5"/>
+    <path d="M64 52 L72 73 M64 52 L56 71.5 M64 52 L49 63 M64 52 L35 53"/>
+    <path d="M64 52 L77 41.5"/>
+  </g>
+  <!-- beak -->
+  <path d="M10 48 L31 38.5 L37 46 Z" fill="#120a33" stroke="#a58bff" stroke-width=".9"/>
+  <path d="M12 50 L37 46 L35 53 Z" fill="#1b1050" stroke="#a58bff" stroke-width=".9"/>
+  <!-- eye -->
+  <circle cx="50" cy="36" r="6.5" fill="url(#nvEye)" opacity=".85"/>
+  <circle cx="50" cy="36" r="2.7" fill="#f3cf55" filter="url(#nvGlow)"/>
+  <circle cx="50.8" cy="35.2" r=".9" fill="#fff"/>
+</svg>
