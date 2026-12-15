@@ -245,13 +245,13 @@ function viewBoard() {
           <div class="no">${p.overall}</div><img src="${h(team(p.teamId).logo)}" width="26" height="26" alt="">
           <div><b>${h(p.athlete.name)}</b> ${posTag(p.athlete.pos)}<div class="muted" style="font-size:13px">${h(team(p.teamId).abbr)} · ${h(p.athlete.college)}</div></div>
         </div>`).join('')}</div>`
-        : `<div class="note">No selections yet. ${st.orderSource === 'projected' ? 'The order shown is projected from current standings and re-syncs automatically; it switches to the official order (with trades) once ESPN publishes it.' : ''} Picks stream in here live on draft night.</div>`}
+        : `<div class="note">No selections yet. ${st.orderSource === 'projected' ? 'The order shown is projected from current standings and re-syncs automatically; it switches to the official order (with trades) once ESPN publishes it.' : st.orderSource === 'mixed' ? 'Rounds the NFL has published use the official order; the rest are still projected from standings.' : ''} Picks stream in here live on draft night.</div>`}
     </div>`;
 
   const roundBtns = [...Array(st.draft.rounds || 7)].map((_, i) => `<button class="${round === i + 1 ? 'on' : ''}" data-act="round" data-r="${i + 1}">R${i + 1}</button>`).join('');
   return `
     <div class="h-row"><h1>Live <span>Draft Board</span></h1><div class="spacer"></div>
-      <span class="chip ${st.orderSource === 'official' ? 'live' : 'gold'}">${st.orderSource === 'official' ? 'OFFICIAL ORDER' : 'PROJECTED FROM STANDINGS'}</span></div>
+      <span class="chip ${st.orderSource === 'official' ? 'live' : 'gold'}">${{ official: 'OFFICIAL ORDER', mixed: 'OFFICIAL + PROJECTED ROUNDS' }[st.orderSource] || 'PROJECTED FROM STANDINGS'}</span></div>
     ${welcomeCard()}
     ${ravensHero()}
     ${pickCandidates()}
@@ -339,7 +339,7 @@ function welcomeCard() {
   return `<div class="panel pad welcome" style="margin-bottom:20px">
     <h2 class="sec">Welcome to the Nest 👋</h2>
     <ol>
-      <li>The <b class="gold">big gold number</b> is where the Ravens would pick if the season ended today. It updates on its own after every game.</li>
+      <li>The <b class="gold">big gold number</b> is ${S.st?.orderSource === 'projected' ? 'where the Ravens would pick if the season ended today. It updates on its own after every game.' : 'the Ravens\' first pick in the official draft order.'}</li>
       <li><b>Tap any player</b> to see his details and scouting report.</li>
       <li>Tap <b>Sign in / Join</b> (top right) to make a free account. Then tap ☆ next to players you like to save them to <b>My Targets</b>.</li>
       <li>Try the <b>Mock Lab</b> to simulate the whole draft, and even make the Ravens' picks yourself.</li>
@@ -357,6 +357,7 @@ function ravensHero() {
   const me = st.projection?.[RAV()];
   if (!first) return '';
   const projected = st.orderSource === 'projected';
+  const partly = st.orderSource === 'mixed';
   const ties = (me?.tiedWith || []).map((id) => ({ id, ...(st.projection[id] || {}) })).sort((a, b) => a.rank - b.rank);
   const tieGroup = [{ id: RAV(), ...me }, ...ties].sort((a, b) => a.rank - b.rank);
   const sched = st.ravensSchedule || [];
@@ -372,7 +373,7 @@ function ravensHero() {
       </div>
       <div>
         ${me ? `<div class="hero-line"><b>${h(me.record)}</b> record · ${me.playoff ? `<span class="chip">AFC #${me.seed} SEED</span> playoff teams pick 19–32` : 'non-playoff team'} · SOS <b>${r1(me.sos)}</b></div>` : ''}
-        ${ties.length ? `<div class="hero-line muted">Tied at ${h(me.record)} with ${ties.map((t) => h(team(t.id).abbr)).join(', ')}. Ties break by strength of schedule — easier schedule picks first:
+        ${projected && ties.length ? `<div class="hero-line muted">Tied at ${h(me.record)} with ${ties.map((t) => h(team(t.id).abbr)).join(', ')}. Ties break by strength of schedule — easier schedule picks first:
           <div class="tie-row">${tieGroup.map((t) => `<span class="chip ${t.id === RAV() ? 'gold' : ''}">#${t.rank} ${h(team(t.id).abbr)} · ${r1(t.sos)}</span>`).join('')}</div>
           Tied teams rotate order each round, so BAL's spot shifts in rounds 2–7.</div>` : ''}
         <div class="hero-line"><label class="mini">All Ravens picks</label>
@@ -380,6 +381,7 @@ function ravensHero() {
         ${left.length ? `<div class="hero-line"><label class="mini">Remaining games · order updates after each one</label>
           <div class="tie-row">${left.map((g) => `<span class="chip">${g.home ? 'vs' : '@'} ${h(g.opponent)} <span class="muted">${new Date(g.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></span>`).join('')}</div></div>`
           : done.length ? '<div class="hero-line muted">Regular season complete.</div>' : ''}
+        ${partly ? `<div class="note" style="margin-top:8px">Picks in rounds the NFL has published are official. The other rounds are projected from standings and switch over automatically.</div>` : ''}
         ${projected ? `<div class="note" style="margin-top:8px">Projection uses live NFL standings: non-playoff teams pick 1–18 by record, current playoff seeds 19–32; ties broken by strength of schedule. Compensatory picks and trades appear once the NFL publishes the official order.</div>` : ''}
       </div>
     </div></div>`;
@@ -574,7 +576,7 @@ function viewMock() {
   const maxRounds = Math.max(1, Math.min(7, Math.floor((S.st?.prospectCount || 32) / 32)));
   const r = m.result;
   const head = `<div class="h-row"><h1>Mock <span>Draft Lab</span></h1><div class="spacer"></div>
-    <span class="note">Uses the ${S.st?.orderSource === 'official' ? 'official' : 'projected'} order, ESPN rankings and every team's roster needs${S.st?.order?.some((p) => p.athlete) ? '; real picks stay locked in' : ''}.</span></div>`;
+    <span class="note">Uses the ${{ official: 'official', mixed: 'official (where published) and projected' }[S.st?.orderSource] || 'projected'} order, ESPN rankings and every team's roster needs${S.st?.order?.some((p) => p.athlete) ? '; real picks stay locked in' : ''}.</span></div>`;
   const ctrl = `<div class="panel pad" style="margin-bottom:18px"><div class="mock-ctrl">
       <div class="field"><label>Rounds</label><select class="input" data-in="m-rounds">${[...Array(maxRounds)].map((_, i) => `<option value="${i + 1}" ${m.rounds === i + 1 ? 'selected' : ''}>${i + 1} round${i ? 's' : ''}</option>`).join('')}</select></div>
       <div class="field"><label>Chaos · ${m.randomness}%</label><input type="range" min="0" max="100" value="${m.randomness}" data-in="m-rand"></div>

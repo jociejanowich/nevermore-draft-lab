@@ -60,15 +60,26 @@ function mark(source, err) {
  * Official picks once ESPN publishes them (includes trades/comp picks). Until then: the order if the
  * season ended today, from live standings + strength-of-schedule tiebreaks (see order.js).
  */
-function buildOrder() {
+export function buildOrder() {
   const d = state.draft;
+  const rounds = d?.rounds || 7;
   const hasStandings = Object.keys(state.standings).length >= 32;
-  if (hasStandings) state.projection = projectOrder(state.standings, state.schedules, d?.rounds || 7).meta;
-  if (d?.picks.length) {
-    state.order = d.picks;
+  const projected = hasStandings ? projectOrder(state.standings, state.schedules, rounds) : null;
+  if (projected) state.projection = projected.meta;
+  const official = (d?.picks || []).filter((p) => p.teamId && p.teamId !== 'undefined');
+  const officialRounds = new Set(official.map((p) => p.round));
+  if (official.length && (officialRounds.size >= rounds || !projected || ['in', 'post'].includes(d.status?.state))) {
+    // The NFL's order is out (or the draft is underway): use it exactly, trades and comp picks included.
+    state.order = official;
     state.orderSource = 'official';
-  } else if (hasStandings) {
-    state.order = projectOrder(state.standings, state.schedules, d?.rounds || 7).order;
+  } else if (official.length) {
+    // Only some rounds published so far: official where it exists, projection for the rest.
+    let overall = Math.max(...official.map((p) => p.overall));
+    const rest = projected.order.filter((p) => !officialRounds.has(p.round)).map((p) => ({ ...p, overall: ++overall }));
+    state.order = [...official, ...rest].sort((a, b) => a.round - b.round || a.overall - b.overall);
+    state.orderSource = 'mixed';
+  } else if (projected) {
+    state.order = projected.order;
     state.orderSource = 'projected';
   }
 }
