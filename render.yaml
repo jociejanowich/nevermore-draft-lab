@@ -1,0 +1,16 @@
+# Render Blueprint: New → Blueprint → pick this repo. Free plan; user data lives in Turso.
+services:
+  - type: web
+    name: nevermore-draft-lab
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: TURSO_DATABASE_URL   # libsql://<your-db>-<your-org>.turso.io
+        sync: false
+      - key: TURSO_AUTH_TOKEN     # from the Turso dashboard
+        sync: false

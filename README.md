@@ -6,9 +6,10 @@ data that updates automatically from ESPN's public NFL feeds.
 
 ## Run it
 
-Requires Node 22.13+ (uses the built-in `node:sqlite`; no `npm install` needed).
+Requires Node 22.13+. Run `npm install` once.
 
 ```bash
+npm install
 npm start            # http://localhost:4127
 ```
 
@@ -39,11 +40,31 @@ their list into **My Rankings → Import a list**. Every account can build its o
 The server pushes changes to every open browser over Server-Sent Events (pick alerts,
 news alerts); the board re-renders without a refresh.
 
-## Sharing it (hosting)
+## Sharing it for free (Render + Turso)
 
-The app has to run on a server for other people to open it. It ships with a `Dockerfile`, so any
-host that runs containers works. Mount a persistent volume at `/data` so accounts survive restarts.
-Cookies are marked `Secure` automatically behind an HTTPS proxy, and sign-in is rate-limited.
+The app needs to run on a server for family to open it from a text message. This setup costs $0:
+**Render** runs the app and **Turso** stores accounts, targets, rankings and mocks (Render's free
+servers erase their disk every time they sleep, so user data can't live there).
+
+**1. Turso (database)**
+1. Sign up at [turso.tech](https://turso.tech) (free plan).
+2. Create a database (any name, e.g. `nevermore`).
+3. Copy its **database URL** (starts with `libsql://`) and create an **auth token**. Keep both handy.
+
+**2. Render (the website)**
+1. Sign up at [render.com](https://render.com) with your GitHub account (free plan).
+2. **New → Blueprint**, pick the `nevermore-draft-lab` repo. Render reads `render.yaml`.
+3. When asked, paste `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, then **Apply**.
+4. After the first deploy (a few minutes) you get a link like
+   `https://nevermore-draft-lab.onrender.com`. **Open it and create your account first**; the
+   first account is the admin.
+5. Text that link to family. It works in any browser on any phone, tablet or computer.
+
+Free-plan notes: after ~15 minutes with no visitors the site sleeps, and the next visit takes
+30-60 seconds to wake. Live data refills on its own within a minute of waking. Pushing to `main`
+redeploys automatically.
+
+Running locally without Turso still works: data goes to `data/nevermore.db`.
 
 ## Users
 
@@ -54,7 +75,7 @@ Cookies are marked `Secure` automatically behind an HTTPS proxy, and sign-in is 
 
 ## Config (env vars)
 
-`PORT` · `DB_PATH` (default `data/nevermore.db`). The draft class is always the upcoming
+`PORT` · `DB_PATH` (default `data/nevermore.db`) · `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` (store user data in Turso instead). The draft class is always the upcoming
 real one (picked from today's date); no player shows as drafted until ESPN marks the draft live.
 
 ## Layout
